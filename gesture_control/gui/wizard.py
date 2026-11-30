@@ -192,6 +192,8 @@ class TryItPanel(QWidget):
         self.button.setText("Try it with my camera")
         self.preview.clear()
         self.preview.setText("Camera")
+        self.status.setObjectName("subtitle")
+        self.status.style().polish(self.status)
         if self.controller.engine is not None:
             self.controller.engine.sampler = None
         if self.owns_engine:

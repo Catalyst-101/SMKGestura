@@ -160,7 +160,7 @@ class ActionConfig:
 
 @dataclass
 class UIConfig:
-    window_name: str = "Hand Gesture Control"
+    window_name: str = "SMKGestura"
     always_on_top: bool = True
     draw_landmarks: bool = True
     action_flash_s: float = 1.2

@@ -1,4 +1,4 @@
-"""Build HandGestureControl.exe and its shortcut in the project folder: python scripts/build_exe.py
+"""Build SMKGestura.exe and its shortcut in the project folder: python scripts/build_exe.py
 
 The .exe uses the models, assets and user_data folders beside it, so keep them together.
 With --package, also make the zip that is attached to a GitHub release.
@@ -17,8 +17,9 @@ from gesture_control import __version__
 from gesture_control.shell_integration import SHORTCUT_NAME, write_shortcut
 
 BUILD = ROOT / "build"
-BUNDLE = BUILD / "dist" / "HandGestureControl"
-EXE_NAME = "HandGestureControl.exe"
+BUNDLE = BUILD / "dist" / "SMKGestura"
+EXE_NAME = "SMKGestura.exe"
+SPEC_NAME = "SMKGestura.spec"
 SUPPORT_DIR = "_internal"
 REPORT = BUILD / "self_test.txt"
 SELF_TEST_TIMEOUT_S = 120
@@ -27,7 +28,7 @@ PACKAGE_DOCS = ("README.md", "LICENSE", "THIRD_PARTY_NOTICES.md", "CHANGELOG.md"
 
 def make_package(exe: Path) -> Path:
     """Everything the app needs, in one folder inside a zip. Your own settings are left out."""
-    name = f"HandGestureControl-{__version__}-windows-x64"
+    name = f"SMKGestura-{__version__}-windows-x64"
     staging = BUILD / "package"
     shutil.rmtree(staging, ignore_errors=True)
     folder = staging / name
@@ -55,7 +56,7 @@ def main() -> int:
 
     subprocess.run(
         [
-            sys.executable, "-m", "PyInstaller", str(ROOT / "scripts" / "HandGestureControl.spec"),
+            sys.executable, "-m", "PyInstaller", str(ROOT / "scripts" / SPEC_NAME),
             "--noconfirm", "--distpath", str(BUILD / "dist"), "--workpath", str(BUILD / "work"),
         ],
         check=True,

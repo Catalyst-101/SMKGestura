@@ -36,7 +36,8 @@ class CaptureDialog(QDialog):
         self.setMinimumWidth(520)
 
         layout = QVBoxLayout(self)
-        layout.setSpacing(10)
+        layout.setContentsMargins(20, 18, 20, 18)
+        layout.setSpacing(12)
         self.instruction = label(phases[0], "section", wrap=True)
         layout.addWidget(self.instruction)
         self.preview = label("Camera preview appears here", "preview")

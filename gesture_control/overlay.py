@@ -14,13 +14,13 @@ from gesture_control.recognizer import HAND_CONNECTIONS, Gesture, GestureReading
 
 FONT = cv2.FONT_HERSHEY_SIMPLEX
 
-# Colours are BGR.
-WHITE = (240, 240, 240)
-MUTED = (165, 165, 165)
-ACCENT = (200, 215, 60)
-AMBER = (60, 175, 245)
-RED = (80, 80, 235)
-PANEL = (24, 24, 24)
+# Colours are BGR (Cyber Lime Design System).
+WHITE = (245, 245, 245)      # #F5F5F5
+MUTED = (160, 160, 160)      # #A0A0A0
+ACCENT = (75, 243, 184)      # #B8F34B Cyber Lime
+AMBER = (66, 185, 244)       # #F4B942 Warning
+RED = (93, 93, 232)          # #E85D5D Error
+PANEL = (23, 23, 23)         # #171717 Brand Charcoal
 
 _GESTURE_NAMES = {
     Gesture.OPEN_PALM: "OPEN PALM",
@@ -188,9 +188,10 @@ class Overlay:
         h, w = img.shape[:2]
         pts = (hand.image[:, :2] * (w, h)).astype(np.int32)
         for a, b in HAND_CONNECTIONS:
-            cv2.line(img, tuple(pts[a]), tuple(pts[b]), ACCENT, 1, cv2.LINE_AA)
+            cv2.line(img, tuple(pts[a]), tuple(pts[b]), ACCENT, 2, cv2.LINE_AA)
         for p in pts:
-            cv2.circle(img, tuple(p), 2, WHITE, -1, cv2.LINE_AA)
+            cv2.circle(img, tuple(p), 3, PANEL, -1, cv2.LINE_AA)
+            cv2.circle(img, tuple(p), 2, ACCENT, -1, cv2.LINE_AA)
         if status.mode is Mode.POINTER:
             tip = tuple(pts[8])
             if status.mouse_down:

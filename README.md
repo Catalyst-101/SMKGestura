@@ -1,11 +1,13 @@
-# Hand Gesture Control
+# SMKGestura
+
+**Your hands. Your interface.**
+
+A real-time intelligent hand gesture-controlled virtual workspace that enables natural, touchless interaction with desktop environments.
 
 [![License: MIT](https://img.shields.io/badge/license-MIT-blue.svg)](LICENSE)
 ![Python 3.10 to 3.14](https://img.shields.io/badge/python-3.10%20to%203.14-blue.svg)
 ![Tested on Windows 11](https://img.shields.io/badge/tested%20on-Windows%2011-blue.svg)
 [![Contributions welcome](https://img.shields.io/badge/contributions-welcome-brightgreen.svg)](CONTRIBUTING.md)
-
-![The Home page of Hand Gesture Control](docs/images/home.png)
 
 Move the mouse, click, open apps and websites, and control media, volume and virtual desktops with
 hand gestures, using an ordinary webcam. Everything runs locally: after a one-time model download, the
@@ -15,28 +17,32 @@ a website gesture, which opens in your browser when you do it.
 ## Download
 
 On Windows, download the zip from the [Releases page](../../releases), unzip it, and double-click
-`HandGestureControl.exe`. You don't need to install Python. Keep everything in the unzipped folder together.
+`SMKGestura.exe`. You don't need to install Python. Keep everything in the unzipped folder together.
 
 The builds aren't code-signed, so Windows may warn about them the first time. To run from source or on another
 system instead, see [Setup](#setup).
 
 ## The desktop app
 
-Open `HandGestureControl.exe`, or the **Hand Gesture Control** shortcut if you
-[built it yourself](#building-the-exe-windows), then follow the welcome guide on the Home page. To add an icon to your
+Open `SMKGestura.exe` (or run `app.pyw`), or the **SMKGestura** shortcut if you
+[built it yourself](#building-the-exe-windows), then follow the welcome guide on the Dashboard. To add an icon to your
 Desktop as well, use **Settings** in the app.
 
-1. Turn on **Practice mode**. You can try gestures without anything really happening.
+1. Turn on **Practice mode** (or open the **Practice** page). You can try gestures without anything really happening.
 2. Press **Start**, and hold your hand up where the camera can see it.
-3. Open **Gestures** to watch how each one is done, and to add your own.
+3. Open **Gestures** or **Gesture Guide** to watch how each gesture is done, and to add your own.
 
 | Page | What it's for |
 | --- | --- |
-| **Home** | Start, Stop and Pause, the camera picture, the gesture it can see, and what just happened |
-| **Gestures** | The full list of gestures, each with a picture and an animated demo. Turn them on or off, change what they do, and add your own |
-| **Apps** | Optional. Switch gestures off in an app, or make them do something different there |
-| **Permissions** | What the app is allowed to do. It asks when a gesture needs something new, so you rarely need this page |
-| **Settings** | Starting automatically, the pinned camera, the swipe distance, fitting the pinch to your hand, the Desktop icon |
+| **Dashboard** | Start, Stop and Pause, live camera preview with Cyber Lime hand tracking, recognized gesture, active window, and recent activity |
+| **Gestures** | Searchable and filterable list of built-in and custom gestures with animated demos, undoable custom deletions, and a 3-step creation wizard |
+| **Applications** | Optional. Switch gestures off in an app, or assign per-app gesture mappings |
+| **Practice** | Dedicated safe simulation mode with live gesture recognition feedback and an interactive aiming sandbox |
+| **Calibration** | Guided 2-step calibration flow to fit pinch-click and volume spread ranges to your hand |
+| **Permissions** | Categorized controls for camera, mouse, keyboard, typing, volume, apps, websites, and startup |
+| **Gesture Guide** | Visual encyclopedia with animated gesture demonstrations and troubleshooting tips |
+| **Settings** | Light/Dark theme selection, camera index, pinned preview options, swipe sensitivity, startup behavior, and reset |
+| **About** | SMKGestura identity, 100% local privacy architecture, runtime stack, and MIT / third-party license notices |
 
 Closing the window keeps the app in the system tray, by the clock, and it keeps running if you had
 started it. Right-click the tray icon to stop or quit. `Ctrl+Alt+G` pauses and resumes from any window.
@@ -221,11 +227,11 @@ puts these in the project folder:
 
 | Item | What it is |
 | --- | --- |
-| `HandGestureControl.exe` | The app. It has no console window |
+| `SMKGestura.exe` | The app. It has no console window |
 | `_internal` | Its own copy of Python and the libraries, about 350 MB. It doesn't use `.venv` |
-| **Hand Gesture Control** shortcut | Opens the .exe |
+| **SMKGestura** shortcut | Opens the .exe |
 
-The build then runs `HandGestureControl.exe --self-test`, and stops with the details if that fails. This loads
+The build then runs `SMKGestura.exe --self-test`, and stops with the details if that fails. This loads
 the libraries and the hand model and runs the detector once on a blank image, without using the camera or
 pressing anything.
 
@@ -354,8 +360,8 @@ it only shortens frame preparation.
 
 ```text
 HandGestureSoftware/
-├── HandGestureControl.exe   The built app (made by build_exe.py)
-├── Hand Gesture Control.lnk Shortcut to the .exe (made by build_exe.py)
+├── SMKGestura.exe           The built app (made by build_exe.py)
+├── SMKGestura.lnk           Shortcut to the .exe (made by build_exe.py)
 ├── _internal/               The .exe's Python and libraries (made by build_exe.py)
 ├── build/                   Temporary build files (made by build_exe.py)
 ├── app.pyw                  Desktop app entry point
@@ -368,16 +374,17 @@ HandGestureSoftware/
 ├── CONTRIBUTING.md          How to help, and the project's rules
 ├── THIRD_PARTY_NOTICES.md   The licenses of what this app uses
 ├── .github/                 Automated tests and releases, issue and pull request forms
-├── docs/images/             Pictures for this README
-├── assets/                  App icon
+├── docs/
+│   └── HCI_EVALUATION.md    HCI design rationale, heuristic evaluation & usability templates
+├── assets/                  SMKGestura logo, icon.ico and theme variants
 ├── models/
 │   └── hand_landmarker.task MediaPipe model (downloaded)
 ├── user_data/               Your settings, custom gestures and log (created by the app)
 ├── scripts/
 │   ├── download_model.py    One-time model download, with hash check
 │   ├── create_shortcut.py   Creates the Desktop icon
-│   ├── build_exe.py         Builds the .exe and its shortcut, using HandGestureControl.spec
-│   └── make_icon.py         Regenerates the icon
+│   ├── build_exe.py         Builds the .exe and its shortcut, using SMKGestura.spec
+│   └── make_icon.py         Builds icon.ico and theme logo variants from assets/icon.png
 ├── gesture_control/
 │   ├── engine.py            The processing loop, shared by the app and the command line
 │   ├── capture.py           Capture: camera thread, FPS limit, preprocessing

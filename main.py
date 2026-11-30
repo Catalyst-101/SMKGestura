@@ -11,7 +11,7 @@ import time
 import cv2
 
 from config import AppConfig, load_config
-from gesture_control import __version__
+from gesture_control import APP_NAME, APP_TAGLINE, __version__
 from gesture_control.calibrate import run_calibration
 from gesture_control.engine import EngineStats, GestureEngine, start_pause_hotkey
 from gesture_control.os_control import DryRunController, SystemController, enable_dpi_awareness
@@ -21,8 +21,8 @@ log = logging.getLogger("gesture_control")
 
 
 def parse_args(argv: list[str] | None = None) -> argparse.Namespace:
-    parser = argparse.ArgumentParser(description="Control your computer with hand gestures.")
-    parser.add_argument("--version", action="version", version=f"Hand Gesture Control {__version__}")
+    parser = argparse.ArgumentParser(description=f"{APP_NAME} — {APP_TAGLINE}")
+    parser.add_argument("--version", action="version", version=f"{APP_NAME} {__version__}")
     parser.add_argument("--dry-run", action="store_true", help="log actions instead of doing them")
     parser.add_argument("--calibrate", action="store_true", help="measure your pinch range and exit")
     parser.add_argument("--debug", action="store_true", help="show finger angles on the HUD")
