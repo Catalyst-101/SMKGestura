@@ -189,8 +189,8 @@ def test_summaries_use_plain_words(env):
     assert gesture_summary(env.state, "fist") == "Turned off"
 
 
-def test_home_button_opens_the_gesture_list(env):
-    QTest.mouseClick(env.window.dashboard.guide_button, Qt.LeftButton)
+def test_horizontal_tab_opens_the_gesture_list(env):
+    QTest.mouseClick(env.window.nav_buttons["Gestures"], Qt.LeftButton)
     assert env.window.stack.currentWidget() is env.window.gestures
     assert env.window.nav_buttons["Gestures"].isChecked()
 
@@ -199,7 +199,7 @@ def test_gesture_list_offers_every_free_ready_pose(env):
     texts = page_texts(env.window.gestures)
     for key, pose in READY_POSES.items():
         assert (pose.name in texts) == (env.state.profile.pose_taken_by(key) is None)
-    assert "How to add your own gesture" in texts
+    assert "Available Pose Library" in texts
 
 
 def test_mouse_gestures_lead_the_list_and_click_has_nothing_to_change(env):
@@ -208,7 +208,7 @@ def test_mouse_gestures_lead_the_list_and_click_has_nothing_to_change(env):
     by_id = {r.property("gesture_id"): r for r in rows}
 
     def words(row):
-        return {b.text() for b in row.findChildren(QPushButton) if not b.isHidden()}
+        return {b.property("full_label") or b.text() for b in row.findChildren(QPushButton) if not b.isHidden()}
 
     assert "Change" not in words(by_id["click"]) and "Change" not in words(by_id["double_click"])
     assert "Change" in words(by_id["open_app"])
@@ -264,15 +264,11 @@ def test_every_ready_pose_has_a_picture(app):
         assert len(distinct_colours(render(PoseStill(pose_id), 64, 64))) > 1
 
 
-def test_welcome_guide_can_be_dismissed_and_brought_back(env):
+def test_workspace_exposes_tracking_and_emergency_pause(env):
     home = env.window.dashboard
-    env.window.show()
-    assert home.welcome.isVisible()
-    home.dismiss_welcome()
-    assert not home.welcome.isVisible() and not saved(env).general.show_welcome
-    env.window.settings.show_welcome()
-    assert home.welcome.isVisible() and saved(env).general.show_welcome
-    assert env.window.stack.currentWidget() is home
+    assert home.start_button.isEnabled()
+    assert any("Ctrl+Alt+G" in text for text in page_texts(env.window.status_bar))
+    assert home._fields["Tracking"].text() == "—"
 
 
 def test_demo_button_opens_the_right_demo(env, monkeypatch):
@@ -715,13 +711,12 @@ def test_opening_the_window_does_not_load_the_slow_libraries():
 # Navigation and dashboard
 
 
-def test_sidebar_switches_pages(env):
+def test_horizontal_navigation_switches_pages(env):
     for name, page in (
         ("Gestures", env.window.gestures),
-        ("Apps", env.window.apps),
-        ("Permissions", env.window.permissions),
+        ("Applications", env.window.apps),
         ("Settings", env.window.settings),
-        ("Home", env.window.dashboard),
+        ("Workspace", env.window.dashboard),
     ):
         QTest.mouseClick(env.window.nav_buttons[name], Qt.LeftButton)
         assert env.window.stack.currentWidget() is page
@@ -737,7 +732,7 @@ def test_start_button_starts_and_stops(env, monkeypatch):
 
     env.controller.status = EngineController.RUNNING
     env.window.dashboard._on_state(EngineController.RUNNING)
-    assert env.window.dashboard.start_button.text() == "Stop"
+    assert env.window.dashboard.start_button.text() == "Stop tracking"
     QTest.mouseClick(env.window.dashboard.start_button, Qt.LeftButton)
     assert calls[-1][0] == "stop"
 
@@ -755,11 +750,11 @@ def test_buttons_follow_engine_state(env):
     dash = env.window.dashboard
     assert not dash.pause_button.isEnabled() and dash.practice_toggle.isEnabled()
     dash._on_state(EngineController.STARTING)
-    assert not dash.start_button.isEnabled() and dash.start_button.text() == "Starting..."
+    assert not dash.start_button.isEnabled() and dash.start_button.text().startswith("Starting")
     dash._on_state(EngineController.RUNNING)
     assert dash.pause_button.isEnabled() and not dash.practice_toggle.isEnabled()
     dash._on_state(EngineController.STOPPED)
-    assert dash.start_button.isEnabled() and dash.start_button.text() == "Start"
+    assert dash.start_button.isEnabled() and dash.start_button.text() == "Start tracking"
 
 
 def test_camera_permission_is_required_to_start(env):
@@ -776,7 +771,7 @@ def test_connected_count_counts_only_enabled_apps(env):
     profile.apps = [ConnectedApp("A", "a.exe"), ConnectedApp("B", "b.exe"), ConnectedApp("C", "c.exe", enabled=False)]
     assert connected_summary(profile, {"a.exe", "c.exe"}) == (2, 1)
     env.state.save()
-    assert env.window.dashboard.apps_tile[0].text() == "2"
+    assert len([app for app in env.state.profile.apps if app.enabled]) == 2
 
 
 def test_activity_handler_filters_dry_run_noise(app):

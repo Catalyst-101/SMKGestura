@@ -102,31 +102,28 @@ def test_light_mode_is_default_and_dark_mode_switches_and_persists(env):
     assert loaded2.general.theme == "light"
 
 
-def test_all_nine_pages_and_sidebar_collapse(env):
+def test_horizontal_navigation_and_contextual_tools(env):
     pages = (
-        ("Dashboard", env.window.dashboard),
+        ("Workspace", env.window.dashboard),
         ("Gestures", env.window.gestures),
         ("Applications", env.window.apps),
         ("Practice", env.window.practice),
-        ("Calibration", env.window.calibration),
-        ("Permissions", env.window.permissions),
-        ("Gesture Guide", env.window.guide),
         ("Settings", env.window.settings),
-        ("About", env.window.about),
     )
     for name, page in pages:
         QTest.mouseClick(env.window.nav_buttons[name], Qt.LeftButton)
         assert env.window.stack.currentWidget() is page
-        assert env.window.topbar_title.text() == name
+        assert env.window.nav_buttons[name].isChecked()
 
-    # Collapse and expand sidebar
-    assert not env.window._sidebar_collapsed
-    env.window.toggle_sidebar()
-    assert env.window._sidebar_collapsed
-    assert env.window.nav_buttons["Dashboard"].text() == ""
-    env.window.toggle_sidebar()
-    assert not env.window._sidebar_collapsed
-    assert "Dashboard" in env.window.nav_buttons["Dashboard"].text()
+    for name, page in (("Calibration", env.window.calibration), ("Permissions", env.window.permissions), ("Gesture Guide", env.window.guide)):
+        action = next(a for a in env.window.tools_button.menu().actions() if a.text() == name)
+        action.trigger()
+        assert env.window.stack.currentWidget() is page
+    assert "About" not in env.window.nav_buttons
+    env.window.show()
+    env.window.resize(780, 620)
+    QApplication.processEvents()
+    assert all(not tab.text() and tab.toolTip() for tab in env.window.nav_buttons.values())
 
 
 def test_dashboard_expand_preview_and_quick_access(env):
@@ -141,6 +138,12 @@ def test_dashboard_expand_preview_and_quick_access(env):
 
     QTest.mouseClick(dash.calibrate_quick_btn, Qt.LeftButton)
     assert env.window.stack.currentWidget() is env.window.calibration
+
+
+def test_gesture_practice_opens_safe_training_page(env):
+    env.window.gestures.on_practice("fist")
+    assert env.window.stack.currentWidget() is env.window.practice
+    assert env.window.practice._selected_id == "fist"
 
 
 def test_gestures_search_filter_and_undo_delete(env):
@@ -224,10 +227,10 @@ def test_calibration_page_writes_and_resets_calibration(env):
     env.controller.engine = None
 
 
-def test_about_and_guide_preserve_licenses_and_exclude_eye_tracking(env):
-    notices = env.window.about.notice_view.toPlainText()
-    assert "MIT License" in notices
-    assert "Agni-glitch" in notices
+def test_license_and_guide_without_about_page(env):
+    notices = (ROOT / "LICENSE").read_text(encoding="utf-8")
+    assert "MIT License" in notices and "Agni-glitch" in notices
+    assert not hasattr(env.window, "about")
 
     env.window.guide.search_edit.setText("Volume")
     assert env.window.guide.list_widget.count() >= 1
