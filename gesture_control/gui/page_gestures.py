@@ -4,9 +4,9 @@ from __future__ import annotations
 
 from PySide6.QtCore import Qt
 from PySide6.QtWidgets import (
+    QMenu,
     QButtonGroup,
     QDialog,
-    QGridLayout,
     QHBoxLayout,
     QLineEdit,
     QPushButton,
@@ -39,7 +39,7 @@ from gesture_control.gui.widgets import (
     clear_layout,
     label,
 )
-from gesture_control.gui.wizard import HOW_TO_ADD, GestureWizard
+from gesture_control.gui.wizard import GestureWizard
 from gesture_control.profile import BUILTINS, PERMISSIONS, POSE_BUILTINS, Profile
 from gesture_control.recognizer import Gesture
 from gesture_control.steps import describe_steps
@@ -129,6 +129,7 @@ class GesturesPage(Page):
         self.controller = controller
         self._category = "all"
         self._query = ""
+        self.on_practice = lambda gesture_id: self.show_demo(gesture_id)
         self._last_deleted = None  # (CustomGesture, dict[app_exe, list[Step]])
 
         self.header.addWidget(
@@ -262,13 +263,10 @@ class GesturesPage(Page):
                 self.rows.addWidget(
                     label("Pick a ready-made pose for instant setup, or record your own hand shape.", "muted")
                 )
-                grid = QGridLayout()
-                grid.setSpacing(8)
-                for position, key in enumerate(available):
-                    grid.addWidget(self._library_card(key), *divmod(position, 2))
+                for key in available:
+                    self.rows.addWidget(self._library_card(key))
                 if show_own:
-                    grid.addWidget(self._own_pose_card(), *divmod(len(available), 2))
-                self.rows.addLayout(grid)
+                    self.rows.addWidget(self._own_pose_card())
 
         if not shown_any:
             self.rows.addWidget(
@@ -280,29 +278,30 @@ class GesturesPage(Page):
                     on_action=lambda: self.search_input.clear(),
                 )
             )
+        self._adapt_cards()
 
-        if self._category == "all" and not self._query:
-            self.rows.addSpacing(8)
-            self.rows.addWidget(self._how_to_card())
+    def resizeEvent(self, event) -> None:
+        super().resizeEvent(event)
+        if hasattr(self, "rows"):
+            self._adapt_cards()
 
-    def _how_to_card(self) -> QWidget:
-        box = card(secondary=True)
-        layout = QVBoxLayout(box)
-        layout.setContentsMargins(16, 14, 16, 14)
-        layout.setSpacing(6)
-        layout.addWidget(label("How to add your own gesture", "componentTitle"))
-        for number, (title, detail) in enumerate(HOW_TO_ADD, start=1):
-            layout.addWidget(label(f"{number}.  {title}. {detail}", "muted", wrap=True))
-        layout.addSpacing(4)
-        layout.addWidget(label("Accuracy & Ergonomics Tips", "componentTitle"))
-        tips = (
-            "Choose hand shapes that look clearly distinct from existing active gestures.",
-            "If a gesture fires accidentally, increase hold duration under More options.",
-            "Ensure balanced front lighting and keep your entire hand within the frame.",
-        )
-        for tip in tips:
-            layout.addWidget(label(f"-  {tip}", "muted", wrap=True))
-        return box
+    def _adapt_cards(self) -> None:
+        compact = self.width() < 940
+        for row in self.findChildren(QWidget):
+            if not row.property("gesture_id"):
+                continue
+            for control in row.findChildren(QPushButton):
+                if control.property("full_label") is None:
+                    control.setProperty("full_label", control.text())
+                full_label = control.property("full_label")
+                if full_label in ("Practice", "Change", "Details", "More"):
+                    control.setText("" if compact else full_label)
+                    control.setToolTip(full_label)
+                    if compact:
+                        control.setFixedWidth(42)
+                    else:
+                        control.setMinimumWidth(0)
+                        control.setMaximumWidth(16777215)
 
     def _library_card(self, pose_id: str) -> QWidget:
         pose = READY_POSES[pose_id]
@@ -335,9 +334,14 @@ class GesturesPage(Page):
 
     def _row_frame(self) -> tuple[QWidget, QHBoxLayout]:
         row = card()
-        layout = QHBoxLayout(row)
-        layout.setContentsMargins(14, 10, 14, 10)
+        frame_layout = QVBoxLayout(row)
+        frame_layout.setContentsMargins(14, 8, 14, 8)
+        frame_layout.setSpacing(4)
+        top = QWidget()
+        layout = QHBoxLayout(top)
+        layout.setContentsMargins(0, 0, 0, 0)
         layout.setSpacing(12)
+        frame_layout.addWidget(top)
         return row, layout
 
     def _add_text(
@@ -366,7 +370,7 @@ class GesturesPage(Page):
 
         result = QVBoxLayout()
         result.setSpacing(2)
-        result.addWidget(label(summary, "accentText" if enabled else "muted", wrap=True))
+        result.addWidget(label(summary, "rowAction" if enabled else "muted", wrap=True))
         if missing:
             result.addWidget(label("Requires permission: " + ", ".join(missing), "warning", wrap=True))
         layout.addLayout(result, 2)
@@ -375,12 +379,11 @@ class GesturesPage(Page):
         binding = self.state.profile.bindings[key]
         row, layout = self._row_frame()
         row.setProperty("gesture_id", key)
-        toggle = Toggle(binding.enabled, "Enable or disable this gesture")
-        toggle.toggled.connect(lambda on: self._set_enabled(binding, on))
-        layout.addWidget(toggle)
-        picture = GestureStill(key, on_click=lambda: self.show_demo(key))
+        picture = GestureStill(key, side=80, on_click=lambda: self.show_demo(key))
         picture.setToolTip("Watch animated demonstration")
         layout.addWidget(picture)
+        toggle = Toggle(binding.enabled, "Enable or disable this gesture")
+        toggle.toggled.connect(lambda on: self._set_enabled(binding, on))
         self._add_text(
             layout,
             info.name,
@@ -391,9 +394,15 @@ class GesturesPage(Page):
             self._missing(key, binding),
             binding.enabled,
         )
-        layout.addWidget(button("Watch how", lambda: self.show_demo(key), icon_name="play"))
-        change = button("Change", lambda: self.edit(key))
+        layout.addWidget(button("Practice", lambda: self.on_practice(key), icon_name="play"))
+        change = button("Change", lambda: self.edit(key), icon_name="settings")
         layout.addWidget(change)
+        layout.addWidget(toggle)
+        details = label("\n".join(GUIDE_STEPS[key]), "muted", wrap=True)
+        details.hide()
+        row.layout().addWidget(details)
+        expand = button("Details", lambda: details.setVisible(not details.isVisible()), icon_name="chevron_right")
+        layout.addWidget(expand)
         if info.kind == "pointer":
             policy = change.sizePolicy()
             policy.setRetainSizeWhenHidden(True)
@@ -406,8 +415,7 @@ class GesturesPage(Page):
         row.setProperty("gesture_id", gesture.id)
         toggle = Toggle(gesture.enabled, "Enable or disable this custom gesture")
         toggle.toggled.connect(lambda on: self._set_enabled(gesture, on))
-        layout.addWidget(toggle)
-        layout.addWidget(custom_picture(gesture))
+        layout.addWidget(custom_picture(gesture, side=80))
         pose = READY_POSES.get(gesture.pose_id)
         how = pose.how if pose else "Custom recorded pose"
         summary = "Turned off" if not gesture.enabled else describe_steps(gesture.steps)
@@ -421,8 +429,21 @@ class GesturesPage(Page):
             self._missing(gesture.id, gesture),
             gesture.enabled,
         )
-        layout.addWidget(button("Change", lambda: self.edit(gesture.id)))
-        layout.addWidget(button("Delete", lambda: self.delete(gesture.id), "danger", icon_name="trash"))
+        layout.addWidget(button("Change", lambda: self.edit(gesture.id), icon_name="settings"))
+        menu_button = button("More", icon_name="chevron_right")
+        menu = QMenu(menu_button)
+        menu.addAction("Practice safely", lambda: self.on_practice(gesture.id))
+        menu.addAction("Delete custom gesture", lambda: self.delete(gesture.id))
+        menu_button.setMenu(menu)
+        layout.addWidget(toggle)
+        layout.addWidget(menu_button)
+        details = label(
+            f"Hold: {gesture.hold_frames} frames  ·  Cooldown: {gesture.cooldown_s:g} seconds",
+            "muted",
+        )
+        details.hide()
+        row.layout().addWidget(details)
+        layout.addWidget(button("Details", lambda: details.setVisible(not details.isVisible()), icon_name="chevron_right"))
         return row
 
     def _missing(self, gesture_id: str, binding) -> list[str]:

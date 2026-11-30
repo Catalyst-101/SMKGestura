@@ -280,14 +280,14 @@ class Banner(QFrame):
         self.show()
 
     def _refresh(self) -> None:
-        icon_map = {"warning": "warning", "error": "warning", "success": "check", "info": "about"}
+        icon_map = {"warning": "warning", "error": "warning", "success": "check", "info": "info"}
         color_map = {
             "warning": theme.WARNING_TEXT,
             "error": theme.ERROR_TEXT,
             "success": theme.SUCCESS_TEXT,
             "info": theme.INFO_TEXT,
         }
-        self._icon.setPixmap(icons.icon_pixmap(icon_map.get(self._tone, "about"), 16, color_map.get(self._tone)))
+        self._icon.setPixmap(icons.icon_pixmap(icon_map.get(self._tone, "info"), 16, color_map.get(self._tone)))
 
 
 def clear_layout(layout) -> None:

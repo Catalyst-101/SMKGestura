@@ -260,6 +260,14 @@ class PracticePage(Page):
         self._last_matched_at_count = False
         self._show_selected_details()
 
+    def select_gesture(self, gesture_id: str) -> None:
+        self._populate_list()
+        for row in range(self.gesture_list.count()):
+            item = self.gesture_list.item(row)
+            if item.data(Qt.UserRole) == gesture_id:
+                self.gesture_list.setCurrentRow(row)
+                return
+
     def _show_selected_details(self) -> None:
         gid = self._selected_id
         clear_layout(self.demo_holder)

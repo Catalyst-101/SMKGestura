@@ -17,6 +17,7 @@ from config import load_config
 from gesture_control.calibrate import compute_calibration
 from gesture_control.gui import icons, theme
 from gesture_control.gui import widgets as ui
+from gesture_control.gui.illustrations import GestureStill, frame_at
 from gesture_control.gui.state import AppState, EngineController
 from gesture_control.gui.widgets import (
     Banner,
@@ -89,6 +90,8 @@ class CalibrationPage(Page):
         )
         guide_layout.addWidget(self.phase_title)
         guide_layout.addWidget(self.phase_desc)
+        self.cal_diagram = GestureStill("volume_mode", side=92)
+        guide_layout.addWidget(self.cal_diagram, alignment=Qt.AlignLeft)
 
         self.progress = QProgressBar()
         self.progress.setTextVisible(False)
@@ -204,6 +207,8 @@ class CalibrationPage(Page):
         title, desc = self._PHASES[index]
         self.phase_title.setText(title)
         self.phase_desc.setText(desc)
+        self.cal_diagram.frame = frame_at(self.cal_diagram.scene, 1.5 if index == 0 else 3.0)
+        self.cal_diagram.update()
         self.step_badge.set_status(f"Step {index + 1}/2", "accent")
         self.cam_badge.set_status("Camera Live", "success", "camera")
         self._timer.start()
