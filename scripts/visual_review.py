@@ -5,7 +5,7 @@ import sys
 import tempfile
 from pathlib import Path
 
-os.environ.setdefault("QT_QPA_PLATFORM", "offscreen")
+os.environ.setdefault("QT_QPA_PLATFORM", "windows" if os.name == "nt" else "offscreen")
 sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
 
 from PySide6.QtWidgets import QApplication
@@ -26,6 +26,8 @@ def main() -> None:
         window.resize(1240, 820)
         window.show()
         for mode in ("light", "dark"):
+            state.profile.general.theme = mode
+            state.save()
             theme.apply_theme(mode)
             for name, page in (
                 ("workspace", window.dashboard),
