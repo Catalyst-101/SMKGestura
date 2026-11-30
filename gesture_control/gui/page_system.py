@@ -1,22 +1,18 @@
-"""Permissions, Settings, Gesture Guide, and About pages for SMKGestura."""
+"""Permissions, Settings, and Gesture Guide pages for SMKGestura."""
 
 from __future__ import annotations
 
-from importlib import metadata
-
 from PySide6.QtCore import Qt, QUrl
-from PySide6.QtGui import QDesktopServices, QPixmap
+from PySide6.QtGui import QDesktopServices
 from PySide6.QtWidgets import (
     QButtonGroup,
     QComboBox,
     QDialog,
     QFormLayout,
     QHBoxLayout,
-    QLabel,
     QLineEdit,
     QListWidget,
     QListWidgetItem,
-    QPlainTextEdit,
     QRadioButton,
     QSlider,
     QSpinBox,
@@ -24,8 +20,8 @@ from PySide6.QtWidgets import (
     QWidget,
 )
 
-from config import ROOT, ActionConfig, load_config
-from gesture_control import APP_DESCRIPTION, APP_NAME, APP_TAGLINE, __version__, shell_integration
+from config import ActionConfig, load_config
+from gesture_control import shell_integration
 from gesture_control.gui import theme
 from gesture_control.gui import widgets as ui
 from gesture_control.gui.capture_dialog import CalibrationDialog
@@ -51,13 +47,6 @@ _PERMISSION_CATEGORIES = (
     ("Application Launching & Web", ("open_apps", "websites")),
     ("System Startup", ("startup",)),
 )
-
-
-def _pkg_version(name: str) -> str:
-    try:
-        return metadata.version(name)
-    except metadata.PackageNotFoundError:
-        return "installed"
 
 
 class PermissionsPage(Page):
@@ -299,6 +288,14 @@ class SettingsPage(Page):
         self.body.addWidget(cal_card)
         self._refresh_calibration_summary()
 
+        self.body.addWidget(label("Permissions", "section"))
+        permission_row = card()
+        permission_layout = QHBoxLayout(permission_row)
+        permission_layout.setContentsMargins(16, 10, 16, 10)
+        permission_layout.addWidget(label("Review camera and desktop control access.", "muted", wrap=True), 1)
+        permission_layout.addWidget(button("Review permissions", lambda: self.open_permissions()))
+        self.body.addWidget(permission_row)
+
         # 5. Startup & Notifications
         self.body.addWidget(label("Startup & Notifications", "section"))
         startup_card = card()
@@ -324,13 +321,6 @@ class SettingsPage(Page):
         desktop_row.addWidget(button("Add to Desktop", self.add_to_desktop))
         startup_form.addRow(desktop_row)
 
-        welcome_row = QHBoxLayout()
-        wt = QVBoxLayout()
-        wt.addWidget(label("Dashboard welcome guide", "rowTitle"))
-        wt.addWidget(label("Show the getting-started banner on the Dashboard again.", "muted", wrap=True))
-        welcome_row.addLayout(wt, 1)
-        welcome_row.addWidget(button("Show Welcome", self.show_welcome))
-        startup_form.addRow(welcome_row)
         self.body.addWidget(startup_card)
 
         # 6. Advanced & Reset
@@ -357,22 +347,8 @@ class SettingsPage(Page):
         adv_layout.addLayout(reset_row)
         self.body.addWidget(adv_card)
 
-        # 7. About Summary
-        self.body.addWidget(label("About", "section"))
-        about_card = card()
-        about_layout = QHBoxLayout(about_card)
-        about_layout.setContentsMargins(16, 14, 16, 14)
-        about_t = QVBoxLayout()
-        about_t.addWidget(label(f"{APP_NAME} v{__version__} — {APP_TAGLINE}", "rowTitle"))
-        about_t.addWidget(label("Open source under the MIT License (Copyright (c) 2026 Agni-glitch).", "muted", wrap=True))
-        about_layout.addLayout(about_t, 1)
-        self.open_about_btn = button("Open About Page", lambda: self.on_open_about())
-        about_layout.addWidget(self.open_about_btn)
-        self.body.addWidget(about_card)
-
+        self.open_permissions = lambda: None
         self.body.addStretch(1)
-        self.on_show_welcome = lambda: None
-        self.on_open_about = lambda: None
         state.changed.connect(self._on_profile_changed)
 
     def _on_profile_changed(self) -> None:
@@ -431,10 +407,6 @@ class SettingsPage(Page):
             ui.show_error(self, "Desktop Shortcut", f"Couldn't create it: {exc}")
             return
         self.desktop_status.setText(f"Created at {path}")
-
-    def show_welcome(self) -> None:
-        self._set("show_welcome", True)
-        self.on_show_welcome()
 
     def reset_gestures(self) -> None:
         if ui.confirm(self, "Reset gestures", "Put the ready-to-use gestures back as they first were?"):
@@ -542,99 +514,3 @@ class GestureGuidePage(Page):
         self.demo_box.addWidget(GestureDemo(gid, side=240), alignment=Qt.AlignLeft)
         steps = GUIDE_STEPS.get(gid, [])
         self.steps_label.setText("\n".join(f"{i}.  {s}" for i, s in enumerate(steps, 1)))
-
-
-class AboutPage(Page):
-    """SMKGestura brand identity, privacy guarantee, technology stack, and open-source licenses."""
-
-    def __init__(self) -> None:
-        super().__init__("About SMKGestura", "Product information, offline privacy architecture, and open-source notices.")
-
-        hero = card()
-        hero_layout = QHBoxLayout(hero)
-        hero_layout.setContentsMargins(20, 18, 20, 18)
-        hero_layout.setSpacing(18)
-        self._logo = QLabel()
-        self._logo.setFixedSize(72, 72)
-        self._logo.setAlignment(Qt.AlignCenter)
-        hero_layout.addWidget(self._logo)
-
-        hero_text = QVBoxLayout()
-        hero_text.setSpacing(4)
-        hero_text.addWidget(label(f"{APP_NAME}  v{__version__}", "section"))
-        hero_text.addWidget(label(APP_TAGLINE, "accentText"))
-        hero_text.addWidget(label(APP_DESCRIPTION, "muted", wrap=True))
-        hero_layout.addLayout(hero_text, 1)
-        self.body.addWidget(hero)
-
-        privacy_card = card()
-        p_layout = QVBoxLayout(privacy_card)
-        p_layout.setContentsMargins(16, 14, 16, 14)
-        p_layout.setSpacing(4)
-        p_layout.addWidget(label("100% Local & Privacy-First Processing", "componentTitle"))
-        p_layout.addWidget(
-            label(
-                "All webcam frames and hand landmark inference run locally on your device using MediaPipe and OpenCV. "
-                "No video frames or personal recordings are ever saved to disk or transmitted over the network.",
-                "muted",
-                wrap=True,
-            )
-        )
-        self.body.addWidget(privacy_card)
-
-        stack_card = card()
-        s_layout = QVBoxLayout(stack_card)
-        s_layout.setContentsMargins(16, 14, 16, 14)
-        s_layout.setSpacing(4)
-        s_layout.addWidget(label("Runtime Technology Stack", "componentTitle"))
-        s_layout.addWidget(
-            label(
-                f"PySide6 Essentials {_pkg_version('PySide6-Essentials')} · "
-                f"MediaPipe {_pkg_version('mediapipe')} · "
-                f"OpenCV {_pkg_version('opencv-contrib-python')} · "
-                f"NumPy {_pkg_version('numpy')} · "
-                f"pynput {_pkg_version('pynput')}",
-                "muted",
-                wrap=True,
-            )
-        )
-        self.body.addWidget(stack_card)
-
-        license_card = card()
-        l_layout = QVBoxLayout(license_card)
-        l_layout.setContentsMargins(16, 14, 16, 14)
-        l_layout.setSpacing(8)
-        l_layout.addWidget(label("License & Third-Party Attribution", "componentTitle"))
-        l_layout.addWidget(
-            label(
-                "Original HandGestureSoftware code is licensed under the MIT License (Copyright (c) 2026 Agni-glitch). "
-                "All original open-source license notices and third-party attributions are preserved below.",
-                "muted",
-                wrap=True,
-            )
-        )
-        self.notice_view = QPlainTextEdit()
-        self.notice_view.setReadOnly(True)
-        self.notice_view.setMinimumHeight(200)
-        license_path = ROOT / "LICENSE"
-        notices_path = ROOT / "THIRD_PARTY_NOTICES.md"
-        combined = ""
-        if license_path.exists():
-            combined += license_path.read_text(encoding="utf-8").strip() + "\n\n"
-        if notices_path.exists():
-            combined += notices_path.read_text(encoding="utf-8").strip()
-        self.notice_view.setPlainText(combined)
-        l_layout.addWidget(self.notice_view)
-        self.body.addWidget(license_card)
-        self.body.addStretch(1)
-
-        theme.bind_theme(self, self._on_theme_changed)
-        self._refresh_logo()
-
-    def _on_theme_changed(self, _mode: str) -> None:
-        self._refresh_logo()
-
-    def _refresh_logo(self) -> None:
-        logo_file = ROOT / "assets" / ("logo_dark.png" if theme.CURRENT_MODE == "dark" else "logo_light.png")
-        if logo_file.exists():
-            self._logo.setPixmap(QPixmap(str(logo_file)).scaled(68, 68, Qt.KeepAspectRatio, Qt.SmoothTransformation))

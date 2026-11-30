@@ -13,11 +13,11 @@ def _draw_icon_shape(p: QPainter, name: str, color: QColor) -> None:
     p.setPen(pen)
     p.setBrush(Qt.NoBrush)
 
-    if name == "dashboard":
-        p.drawRoundedRect(QRectF(3, 3, 7, 7), 1.5, 1.5)
-        p.drawRoundedRect(QRectF(14, 3, 7, 7), 1.5, 1.5)
-        p.drawRoundedRect(QRectF(3, 14, 7, 7), 1.5, 1.5)
-        p.drawRoundedRect(QRectF(14, 14, 7, 7), 1.5, 1.5)
+    if name == "workspace":
+        p.drawRect(QRectF(3, 4, 18, 15))
+        p.drawLine(QPointF(3, 9), QPointF(21, 9))
+        p.drawLine(QPointF(15, 9), QPointF(15, 19))
+        p.drawLine(QPointF(6, 22), QPointF(18, 22))
     elif name == "gestures":
         # Geometric hand silhouette
         p.drawLine(QPointF(8, 12), QPointF(8, 5))
@@ -58,7 +58,7 @@ def _draw_icon_shape(p: QPainter, name: str, color: QColor) -> None:
         p.drawLine(QPointF(8.5, 3.5), QPointF(8.5, 20.5))
         p.drawLine(QPointF(11.5, 8.5), QPointF(16.5, 8.5))
         p.drawLine(QPointF(11.5, 12.5), QPointF(16.5, 12.5))
-    elif name == "about":
+    elif name == "info":
         p.drawEllipse(QRectF(3.5, 3.5, 17, 17))
         p.drawLine(QPointF(12, 11), QPointF(12, 16.5))
         p.setBrush(color)

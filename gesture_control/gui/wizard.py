@@ -6,9 +6,9 @@ from PySide6.QtCore import Qt, QTimer
 from PySide6.QtWidgets import (
     QDialog,
     QFrame,
-    QGridLayout,
     QHBoxLayout,
     QLineEdit,
+    QScrollArea,
     QStackedWidget,
     QVBoxLayout,
     QWidget,
@@ -46,6 +46,7 @@ class PoseCard(QFrame):
         self.enabled = not disabled_reason
         if self.enabled:
             self.setCursor(Qt.PointingHandCursor)
+            self.setFocusPolicy(Qt.StrongFocus)
         layout = QHBoxLayout(self)
         layout.setContentsMargins(10, 8, 10, 8)
         layout.setSpacing(10)
@@ -70,6 +71,13 @@ class PoseCard(QFrame):
             self.on_click()
         else:
             super().mouseReleaseEvent(event)
+
+    def keyPressEvent(self, event) -> None:
+        if self.enabled and event.key() in (Qt.Key_Return, Qt.Key_Enter, Qt.Key_Space):
+            self.on_click()
+            event.accept()
+        else:
+            super().keyPressEvent(event)
 
 
 class TryItPanel(QWidget):
@@ -266,23 +274,29 @@ class GestureWizard(QDialog):
         layout = QVBoxLayout(page)
         layout.setContentsMargins(0, 0, 0, 0)
         layout.addWidget(label("Pick the hand shape you'd like to use. These work straight away, with no recording.", "muted", wrap=True))
-        grid = QGridLayout()
-        grid.setSpacing(8)
+        scroll = QScrollArea()
+        scroll.setWidgetResizable(True)
+        scroll.setFrameShape(QFrame.NoFrame)
+        items = QWidget()
+        rows = QVBoxLayout(items)
+        rows.setContentsMargins(0, 0, 0, 0)
+        rows.setSpacing(8)
         self.pose_cards: dict[str, PoseCard] = {}
         for position, (key, pose) in enumerate(READY_POSES.items()):
             used_by = self.state.profile.pose_taken_by(key, self.gesture_id)
             reason = f'Used by your "{used_by}" gesture' if used_by else ""
             card = PoseCard(pose.name, pose.how, PoseStill(key, side=60), lambda k=key: self.select_pose(k), reason)
             self.pose_cards[key] = card
-            grid.addWidget(card, *divmod(position, 2))
-        layout.addLayout(grid)
+            rows.addWidget(card)
         layout.addSpacing(4)
-        layout.addWidget(label("Or use any other hand shape:", "muted"))
+        rows.addWidget(label("Or use any other hand shape:", "muted"))
         self.own_picture = OutlineStill(self.outline, side=60)
         own = PoseCard("Record my own pose", "Show the camera any hand shape for 3 seconds.", self.own_picture, lambda: self.select_pose(OWN_POSE))
         self.pose_cards[OWN_POSE] = own
-        layout.addWidget(own)
-        layout.addStretch(1)
+        rows.addWidget(own)
+        rows.addStretch(1)
+        scroll.setWidget(items)
+        layout.addWidget(scroll, 1)
         return page
 
     def make_record_dialog(self) -> RecordPoseDialog:

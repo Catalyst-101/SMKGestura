@@ -35,8 +35,8 @@ RADIUS_MD = 8
 RADIUS_LG = 10
 
 # Typography scale
-TYPE_PAGE = 26
-TYPE_SECTION = 18
+TYPE_PAGE = 20
+TYPE_SECTION = 15
 TYPE_COMPONENT = 14
 TYPE_BODY = 13
 TYPE_SECONDARY = 12
@@ -63,7 +63,6 @@ class ThemePalette:
     bg: str
     surface: str
     surface_secondary: str
-    sidebar: str
     text: str
     text_secondary: str
     muted: str
@@ -98,7 +97,6 @@ LIGHT_PALETTE = ThemePalette(
     bg="#F5F5F5",
     surface="#FFFFFF",
     surface_secondary="#F0F0F0",
-    sidebar="#FFFFFF",
     text="#171717",
     text_secondary="#5F5F5F",
     muted="#737373",
@@ -133,7 +131,6 @@ DARK_PALETTE = ThemePalette(
     bg="#171717",
     surface="#222222",
     surface_secondary="#2B2B2B",
-    sidebar="#1C1C1C",
     text="#F5F5F5",
     text_secondary="#CFCFCF",
     muted="#9A9A9A",
@@ -192,82 +189,49 @@ QToolTip {{
     font-size: {TYPE_SECONDARY}px;
 }}
 
-/* Sidebar & Top Bar */
-#sidebar {{
-    background: {p.sidebar};
-    border-right: 1px solid {p.border};
+/* Desktop shell */
+#appHeader, #appNav, #appStatus {{
+    background: {p.surface};
 }}
+#appHeader, #appNav {{ border-bottom: 1px solid {p.border}; }}
+#appStatus {{ border-top: 1px solid {p.border}; }}
 #brandTitle {{
     font-size: 16px;
     font-weight: 700;
     color: {p.text};
 }}
-#brandTagline {{
-    font-size: {TYPE_STATUS}px;
-    color: {p.muted};
-}}
-#navSection {{
-    font-size: 10px;
-    font-weight: 700;
-    letter-spacing: 0.8px;
-    color: {p.muted};
-    padding: 6px 10px 2px 10px;
-}}
-#navButton {{
+#appNavTab, #navTool {{
     background: transparent;
     border: none;
-    border-left: 3px solid transparent;
-    border-radius: {RADIUS_MD}px;
+    border-bottom: 2px solid transparent;
+    border-radius: 0;
     padding: 8px 12px;
-    text-align: left;
+    min-height: 24px;
     color: {p.text_secondary};
     font-size: {TYPE_BODY}px;
     font-weight: 500;
 }}
-#navButton:hover {{
+#appNavTab:hover, #navTool:hover {{
     background: {p.hover};
     color: {p.text};
 }}
-#navButton:checked {{
-    background: {p.selected};
-    color: {p.text};
-    font-weight: 600;
-    border-left: 3px solid {p.accent};
-}}
-#sidebarCollapseBtn {{
-    background: transparent;
-    border: 1px solid {p.border};
-    border-radius: {RADIUS_SM}px;
-    padding: 4px;
-    min-height: 20px;
-}}
-#sidebarCollapseBtn:hover {{
-    background: {p.hover};
-    border-color: {p.muted};
-}}
-#sidebarFooter {{
-    background: {p.surface_secondary};
-    border: 1px solid {p.border};
-    border-radius: {RADIUS_MD}px;
-}}
-#sidebarStatus {{
-    color: {p.text_secondary};
-    font-size: {TYPE_STATUS}px;
-}}
-
-#topBar {{
+#appNavTab:checked {{
     background: {p.surface};
-    border-bottom: 1px solid {p.border};
-}}
-#topBarTitle {{
-    font-size: 16px;
-    font-weight: 600;
     color: {p.text};
+    font-weight: 600;
+    border-bottom: 2px solid {p.accent};
 }}
-#topBarSubtitle {{
-    font-size: {TYPE_SECONDARY}px;
-    color: {p.muted};
-}}
+#appNavTab:focus, #navTool:focus {{ border: 1px solid {p.accent_hover}; }}
+#workspaceToolbar {{ background: {p.surface}; border: 1px solid {p.border}; }}
+#viewportPanel {{ background: {p.preview_bg}; border: 1px solid {p.border}; }}
+#viewportHeader {{ background: {p.surface_secondary}; border-bottom: 1px solid {p.border}; }}
+#viewportCaption, #inspectorKey {{ font-size: 10px; font-weight: 700; color: {p.muted}; }}
+#inspector {{ background: {p.surface}; border: 1px solid {p.border}; border-left: none; }}
+#inspectorRow {{ border-bottom: 1px solid {p.border}; }}
+#inspectorValue {{ font-size: {TYPE_BODY}px; color: {p.text}; }}
+#rowAction {{ color: {p.text}; font-weight: 500; }}
+#appListRow {{ background: {p.surface}; border-bottom: 1px solid {p.border}; }}
+#appListRow:hover {{ background: {p.hover}; }}
 
 /* Typography */
 #title {{
@@ -366,6 +330,7 @@ QToolTip {{
     background: {p.hover};
     border-color: {p.muted};
 }}
+#poseCard:focus {{ border: 2px solid {p.accent_hover}; }}
 #poseCard[selected="true"] {{
     border: 2px solid {p.accent};
     background: {p.selected};
@@ -709,7 +674,6 @@ manager = ThemeManager()
 # Active theme globals (default: Light Mode)
 CURRENT_MODE: str = "light"
 BG: str = LIGHT_PALETTE.bg
-SIDEBAR: str = LIGHT_PALETTE.sidebar
 CARD: str = LIGHT_PALETTE.surface
 SURFACE_2: str = LIGHT_PALETTE.surface_secondary
 CARD_HOVER: str = LIGHT_PALETTE.hover
@@ -742,7 +706,7 @@ STYLE: str = build_stylesheet(LIGHT_PALETTE)
 
 
 def _sync_module_globals(p: ThemePalette, font_family: str = "Segoe UI") -> None:
-    global CURRENT_MODE, BG, SIDEBAR, CARD, SURFACE_2, CARD_HOVER, SELECTED, BORDER
+    global CURRENT_MODE, BG, CARD, SURFACE_2, CARD_HOVER, SELECTED, BORDER
     global TEXT, TEXT_SECONDARY, MUTED, ACCENT, ACCENT_HOVER, ACCENT_PRESSED
     global ACCENT_DARK, ACCENT_TEXT, BUTTON_TEXT, INPUT_BG, PREVIEW_BG
     global SUCCESS, SUCCESS_TEXT, SUCCESS_BG, AMBER, WARNING_TEXT, WARNING_BG
@@ -750,7 +714,6 @@ def _sync_module_globals(p: ThemePalette, font_family: str = "Segoe UI") -> None
 
     CURRENT_MODE = p.name
     BG = p.bg
-    SIDEBAR = p.sidebar
     CARD = p.surface
     SURFACE_2 = p.surface_secondary
     CARD_HOVER = p.hover

@@ -4,11 +4,12 @@ from __future__ import annotations
 
 from pathlib import Path
 
-from PySide6.QtCore import Qt
+from PySide6.QtCore import QFileInfo, Qt
 from PySide6.QtWidgets import (
     QButtonGroup,
     QDialog,
     QFileDialog,
+    QFileIconProvider,
     QFrame,
     QHBoxLayout,
     QLabel,
@@ -55,6 +56,18 @@ def _app_monogram(name: str) -> QLabel:
         f"border-radius: 8px; font-weight: 700; font-size: 13px; color: {theme.TEXT};"
     )
     return badge
+
+
+def _app_icon(app: ConnectedApp) -> QLabel:
+    if Path(app.exe).is_file():
+        icon = QFileIconProvider().icon(QFileInfo(app.exe))
+        if not icon.isNull():
+            result = QLabel()
+            result.setFixedSize(36, 36)
+            result.setAlignment(Qt.AlignCenter)
+            result.setPixmap(icon.pixmap(28, 28))
+            return result
+    return _app_monogram(app.name)
 
 
 class AppOverridesDialog(QDialog):
@@ -200,7 +213,7 @@ class AppsPage(Page):
         self.warning = label("", "warning", wrap=True)
         self.body.addWidget(self.warning)
         self.rows = QVBoxLayout()
-        self.rows.setSpacing(8)
+        self.rows.setSpacing(0)
         self.body.addLayout(self.rows)
         self.body.addStretch(1)
         state.changed.connect(self.refresh)
@@ -275,7 +288,8 @@ class AppsPage(Page):
             self.rows.addWidget(self._row(app))
 
     def _row(self, app: ConnectedApp) -> QWidget:
-        row = card()
+        row = QFrame()
+        row.setObjectName("appListRow")
         layout = QHBoxLayout(row)
         layout.setContentsMargins(14, 10, 14, 10)
         layout.setSpacing(12)
@@ -283,7 +297,7 @@ class AppsPage(Page):
         toggle = Toggle(app.enabled, "Enable or disable gestures for this application")
         toggle.toggled.connect(lambda on: self._set_enabled(app, on))
         layout.addWidget(toggle)
-        layout.addWidget(_app_monogram(app.name))
+        layout.addWidget(_app_icon(app))
 
         text = QVBoxLayout()
         text.setSpacing(2)

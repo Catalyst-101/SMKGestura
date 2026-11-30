@@ -9,7 +9,7 @@ from __future__ import annotations
 from dataclasses import dataclass, replace
 
 from PySide6.QtCore import QPointF, QRectF, QSize, Qt, QTimer
-from PySide6.QtGui import QColor, QFont, QPainter, QPainterPath, QPen, QPolygonF
+from PySide6.QtGui import QColor, QFont, QPainter, QPen, QPolygonF
 from PySide6.QtWidgets import QSizePolicy, QWidget
 
 from gesture_control.gui import theme
@@ -285,15 +285,13 @@ def frame_at(scene: Scene, t: float) -> Key:
     )
 
 
-_FINGER_WIDTH = 10.5
-_THUMB_WIDTH = 11.0
 
 
-def _palette_colors() -> tuple[QColor, QColor, QColor, QColor]:
-    """Return (skin, forearm, outline, accent) adapted to Light or Dark mode."""
+def _palette_colors() -> tuple[QColor, QColor, QColor, QColor, QColor]:
+    """Technical diagram ink, substrate, contour and gesture accent."""
     if theme.CURRENT_MODE == "light":
-        return QColor("#E4E7EB"), QColor("#CFD4DC"), QColor("#2F343A"), QColor(theme.ACCENT)
-    return QColor("#DDE6E8"), QColor("#BDC6CA"), QColor("#171717"), QColor(theme.ACCENT)
+        return QColor("#F5F5F5"), QColor("#F0F0F0"), QColor("#171717"), QColor("#B8F34B")
+    return QColor("#222222"), QColor("#2B2B2B"), QColor("#F5F5F5"), QColor("#B8F34B")
 
 
 def _mix(a: QColor, b: QColor, f: float) -> QColor:
@@ -305,34 +303,33 @@ def _mix(a: QColor, b: QColor, f: float) -> QColor:
 
 
 def _draw_digit(p: QPainter, line: Line, width: float, color: QColor, outline: QColor) -> None:
-    path = QPainterPath(QPointF(*line[0]))
-    for point in line[1:]:
-        path.lineTo(QPointF(*point))
-    for pen_width, pen_color in ((width + 2.2, outline), (width, color)):
-        p.setPen(QPen(pen_color, pen_width, Qt.SolidLine, Qt.RoundCap, Qt.RoundJoin))
-        p.setBrush(Qt.NoBrush)
-        p.drawPath(path)
+    # Each phalanx is a straight-edged bar. Fine joints communicate articulation.
+    for a, b in zip(line, line[1:]):
+        start, finish = QPointF(*a), QPointF(*b)
+        p.setPen(QPen(outline, width + 2, Qt.SolidLine, Qt.FlatCap, Qt.MiterJoin))
+        p.drawLine(start, finish)
+        p.setPen(QPen(color, width, Qt.SolidLine, Qt.FlatCap, Qt.MiterJoin))
+        p.drawLine(start, finish)
+    detail = QColor("#737373" if theme.CURRENT_MODE == "light" else "#9A9A9A")
+    p.setPen(QPen(detail, 0.9))
+    for x, y in line[1:-1]:
+        p.drawLine(QPointF(x - 2, y), QPointF(x + 2, y))
 
 
 def draw_hand(p: QPainter, pose: Pose, highlighted=(), highlight: float = 0.0) -> None:
-    """Draws in 100x100 space. The caller sets the painter's transform."""
-    skin, forearm, outline, accent = _palette_colors()
-    palm = QPainterPath()
-    palm.moveTo(26, 57)
-    palm.cubicTo(32, 49, 68, 49, 75, 56)
-    palm.cubicTo(76, 68, 72, 80, 65, 88)
-    palm.lineTo(39, 88)
-    palm.cubicTo(31, 82, 26, 72, 26, 57)
-
-    # Forearm, then palm; fingers go on top, and the thumb on top of those to fold across them.
-    p.setPen(QPen(outline, 2.2))
+    """Draw an angular, segmented hand in the shared 100 by 100 diagram grid."""
+    substrate, forearm, outline, accent = _palette_colors()
+    p.setPen(QPen(outline, 1.8, Qt.SolidLine, Qt.FlatCap, Qt.MiterJoin))
     p.setBrush(forearm)
-    p.drawRoundedRect(QRectF(40, 80, 24, 26), 5, 5)
-    p.setBrush(skin)
-    p.drawPath(palm)
+    p.drawRect(QRectF(40, 82, 24, 18))
+    p.setBrush(substrate)
+    p.drawPolygon(QPolygonF([
+        QPointF(27, 56), QPointF(33, 51), QPointF(67, 51), QPointF(74, 57),
+        QPointF(72, 74), QPointF(65, 87), QPointF(39, 87), QPointF(31, 77),
+    ]))
     for name in ("pinky", "ring", "middle", "index", "thumb"):
-        color = _mix(skin, accent, highlight) if name in highlighted else skin
-        _draw_digit(p, getattr(pose, name), _THUMB_WIDTH if name == "thumb" else _FINGER_WIDTH, color, outline)
+        color = _mix(substrate, accent, highlight) if name in highlighted else substrate
+        _draw_digit(p, getattr(pose, name), 7.2 if name == "thumb" else 6.2, color, outline)
 
 
 def _draw_arrow(p: QPainter, direction: str) -> None:
@@ -434,6 +431,10 @@ class _Canvas(QWidget):
         self.setSizePolicy(QSizePolicy.Expanding, QSizePolicy.Fixed)
         if on_click is not None:
             self.setCursor(Qt.PointingHandCursor)
+        theme.bind_theme(self, self._on_theme_changed)
+
+    def _on_theme_changed(self, _mode: str) -> None:
+        self.update()
 
     def sizeHint(self) -> QSize:
         return QSize(self._side, self._side + self._caption_space)
@@ -449,6 +450,13 @@ class _Canvas(QWidget):
         p.setRenderHint(QPainter.Antialiasing)
         if self._FILL_BACKGROUND:
             p.fillRect(self.rect(), QColor(theme.SURFACE_2))
+            guide = QColor("#737373" if theme.CURRENT_MODE == "light" else "#9A9A9A")
+            guide.setAlpha(110)
+            p.setPen(QPen(guide, 1))
+            p.drawLine(5, 5, 14, 5)
+            p.drawLine(5, 5, 5, 14)
+            p.drawLine(self.width() - 5, 5, self.width() - 14, 5)
+            p.drawLine(self.width() - 5, 5, self.width() - 5, 14)
         p.save()
         p.translate((self.width() - self._side) / 2, 0)
         p.scale(self._side / 100, self._side / 100)
@@ -466,6 +474,8 @@ class _Canvas(QWidget):
 class GestureStill(_Canvas):
     """A small still picture of a built-in gesture."""
 
+    _FILL_BACKGROUND = True
+
     def __init__(self, gesture_id: str, side: int = 64, on_click=None) -> None:
         super().__init__(side, on_click=on_click)
         self.setFixedWidth(side)
@@ -478,6 +488,8 @@ class GestureStill(_Canvas):
 
 class PoseStill(_Canvas):
     """A small still picture of a ready-made pose."""
+
+    _FILL_BACKGROUND = True
 
     def __init__(self, pose_id: str, side: int = 64, on_click=None) -> None:
         super().__init__(side, on_click=on_click)
@@ -495,6 +507,8 @@ class PoseStill(_Canvas):
 
 class OutlineStill(_Canvas):
     """Your own recorded hand. Recordings older than this feature don't have an outline."""
+
+    _FILL_BACKGROUND = True
 
     def __init__(self, outline: list[list[float]], side: int = 64, on_click=None) -> None:
         super().__init__(side, on_click=on_click)

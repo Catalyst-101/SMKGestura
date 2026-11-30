@@ -11,14 +11,12 @@ from gesture_control.gui.page_gestures import (
 )
 from gesture_control.gui.page_practice import PracticePage
 from gesture_control.gui.page_system import (
-    AboutPage,
     GestureGuidePage,
     PermissionsPage,
     SettingsPage,
 )
 
 __all__ = [
-    "AboutPage",
     "AppOverridesDialog",
     "AppsPage",
     "CalibrationPage",
