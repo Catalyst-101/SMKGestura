@@ -1,4 +1,4 @@
-"""Put a Hand Gesture Control icon on your Desktop: python scripts/create_shortcut.py"""
+"""Put an SMKGestura icon on your Desktop: python scripts/create_shortcut.py"""
 
 import sys
 from pathlib import Path

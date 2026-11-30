@@ -106,7 +106,7 @@ class MiniCameraView(QWidget):
         self.state = state
         self.controller = controller
         self.setObjectName("miniView")
-        self.setWindowTitle("Hand Gesture Control camera")
+        self.setWindowTitle("SMKGestura Camera")
         self.setAttribute(Qt.WA_StyledBackground)
         self.setAttribute(Qt.WA_ShowWithoutActivating)
 
@@ -138,7 +138,11 @@ class MiniCameraView(QWidget):
         self._tone = ""
 
         controller.live_ready.connect(self.show_live)
+        theme.bind_theme(self, self._on_theme_changed)
         QGuiApplication.primaryScreen().availableGeometryChanged.connect(lambda _area: self.place())
+
+    def _on_theme_changed(self, _mode: str) -> None:
+        self.update()
 
     def place(self) -> None:
         # The primary screen is the one the air mouse moves on. The available area stops above the taskbar.

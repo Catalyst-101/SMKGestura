@@ -1,6 +1,6 @@
 # Third-party notices
 
-Hand Gesture Control's own code is under the [MIT License](LICENSE). It uses the components below, which keep
+SMKGestura (originally Hand Gesture Control) uses own code licensed under the [MIT License](LICENSE). It uses the components below, which keep
 their own licenses. The source code in this repository includes none of them: `requirements.txt` installs the
 libraries, and `scripts/download_model.py` fetches the model. The Windows release zip does include them.
 
