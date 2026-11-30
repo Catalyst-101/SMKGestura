@@ -7,6 +7,11 @@ and version numbers follow [Semantic Versioning](https://semver.org/spec/v2.0.0.
 
 ### Added
 
+- **SMKGestura rebranding & Cyber Lime UI/UX redesign**:
+  - Product rebranding to **SMKGestura** (*Your hands. Your interface.*), updated application icon (`assets/icon.ico`), theme-compatible logo variants (`assets/logo_light.png`, `assets/logo_dark.png`), splash screen, system tray, shortcuts, and build configuration (`SMKGestura.spec`).
+  - Centralized Cyber Lime Design System (`#B8F34B` primary accent) with Light Mode as default and immediate runtime Dark Mode switching.
+  - Collapsible left sidebar with categorized navigation, compact top bar with live camera/tracking status pills and theme toggle, and new dedicated **Practice**, **Calibration**, **Gesture Guide**, and **About** pages.
+  - Search and category filtering on Gestures and Applications pages, undoable custom gesture deletion, dashboard preview expand toggle, and structured HCI evaluation documentation (`docs/HCI_EVALUATION.md`).
 - The pinned camera. While the app is running and minimized or in the tray, a small always-on-top window shows your
   hand, the gesture it can see, and where your finger lands on the screen. Clicks pass through it. Settings can move it
   to another corner or turn it off.

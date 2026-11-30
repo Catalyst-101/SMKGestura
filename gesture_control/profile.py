@@ -117,6 +117,7 @@ class GeneralSettings:
     practice_mode: bool = False
     swipe_distance: float = 0.22
     show_welcome: bool = True
+    theme: str = "light"
 
 
 def default_bindings(actions: ActionConfig | None = None) -> dict[str, Binding]:
@@ -277,9 +278,10 @@ def profile_from_dict(data: dict) -> Profile:
     if data.get("scope") in (SCOPE_ALL, SCOPE_CONNECTED):
         profile.scope = data["scope"]
     known = GeneralSettings.__dataclass_fields__
-    profile.general = GeneralSettings(
-        **{k: v for k, v in data.get("general", {}).items() if k in known}
-    )
+    general_data = {k: v for k, v in data.get("general", {}).items() if k in known}
+    if general_data.get("theme") not in ("light", "dark"):
+        general_data["theme"] = "light"
+    profile.general = GeneralSettings(**general_data)
     return profile
 
 

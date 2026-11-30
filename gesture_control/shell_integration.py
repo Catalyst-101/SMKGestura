@@ -9,7 +9,7 @@ from pathlib import Path
 
 from config import ROOT
 
-SHORTCUT_NAME = "Hand Gesture Control.lnk"
+SHORTCUT_NAME = "SMKGestura.lnk"
 ENTRY_POINT = ROOT / "app.pyw"
 ICON_PATH = ROOT / "assets" / "icon.ico"
 _NO_WINDOW = 0x08000000
@@ -20,7 +20,7 @@ $link.TargetPath = $env:HG_TARGET
 $link.Arguments = $env:HG_ARGS
 $link.WorkingDirectory = $env:HG_DIR
 $link.IconLocation = $env:HG_ICON
-$link.Description = 'Control your computer with hand gestures'
+$link.Description = 'SMKGestura — Your hands. Your interface.'
 $link.Save()
 $link.FullName
 """
