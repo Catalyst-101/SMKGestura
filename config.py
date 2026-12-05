@@ -83,7 +83,8 @@ class RecognizerConfig:
 
 @dataclass
 class StabilityConfig:
-    # Consecutive frames a pose must be seen before it counts.
+
+    # Number of consecutive frames required to confirm each pose.
     hold_frames: dict[str, int] = field(
         default_factory=lambda: {
             "FIST": 6,
