@@ -96,7 +96,8 @@ class StabilityConfig:
     )
     # Consecutive unrecognised frames before the current pose is dropped.
     release_frames: int = 5
-    # Minimum time between two firings of the same action.
+
+    # Minimum delay in seconds before the same action can fire again.
     action_cooldown_s: float = 1.0
     # After leaving volume or pointer mode, the hand is ignored for this long so the
     # pose used to leave a mode does not also fire its own action.
