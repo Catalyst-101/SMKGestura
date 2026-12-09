@@ -116,7 +116,8 @@ class SwipeConfig:
     # Share of the window's frames in which the hand must read as an open palm.
     min_open_fraction: float = 0.6
     min_samples: int = 4
-    # Ignore a hand that has only just appeared.
+
+    # Wait this many seconds after a hand appears before accepting swipes.
     arm_after_s: float = 0.2
     # Swiping one way and bringing the hand back should not fire the opposite swipe.
     return_block_s: float = 1.2
