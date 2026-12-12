@@ -162,6 +162,8 @@ Install the development dependencies, run tests, and check the Python code:
 
 To build the Windows executable, run `.\.venv\Scripts\python.exe scripts\build_exe.py`. The build script runs a self-test and places `SMKGestura.exe` beside the required `_internal`, `assets`, and `models` folders. Keep those folders with the executable.
 
+For a GitHub Release ZIP, run `.\.venv\Scripts\python.exe scripts\build_exe.py --package`. If the existing EXE and `_internal` folder are already built, `--package-existing` rechecks that build and creates `build/SMKGestura-1.0.0-windows-x64.zip` without rebuilding it. The ZIP contains the app, model, assets, README, MIT license, changelog, and a generated inventory of installed runtime dependency notices and license files. Extract the whole folder before starting the EXE; do not run it from inside the ZIP.
+
 To capture UI review images without starting the camera, run `.\.venv\Scripts\python.exe scripts\visual_review.py`. It creates a temporary profile and prints the directory containing screenshots of each page in both themes.
 
 ### Repository map
