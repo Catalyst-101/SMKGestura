@@ -133,7 +133,8 @@ class VolumeConfig:
     pickup_tolerance: float = 0.04
     smoothing: float = 0.35
     min_step: float = 0.01
-    # On exit, restore the level from this long ago, to undo the hand's exit movement.
+
+    # Restore the volume from this many seconds before exit to undo hand movement.
     exit_rollback_s: float = 0.4
 
 
