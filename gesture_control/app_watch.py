@@ -28,6 +28,7 @@ def _pid_of(hwnd) -> int:
 def _process_name(pid: int) -> str | None:
     try:
         return psutil.Process(pid).name().lower()
+    # The process may have exited, or belong to a user we are not allowed to inspect.
     except psutil.Error:
         return None
 
@@ -67,6 +68,7 @@ def open_windows() -> list[AppWindow]:
     found: dict[str, AppWindow] = {}
     own_pid = os.getpid()
 
+    # Windows calls this once per top-level window; returning True continues the listing.
     @ctypes.WINFUNCTYPE(wintypes.BOOL, wintypes.HWND, wintypes.LPARAM)
     def visit(hwnd, _):
         if user32.IsWindowVisible(hwnd) and user32.GetWindowTextLengthW(hwnd) > 0:
@@ -82,6 +84,7 @@ def open_windows() -> list[AppWindow]:
     return sorted(found.values(), key=lambda w: w.exe)
 
 
+# Windows' own processes, which are not useful as apps to connect.
 _SHELL_PROCESSES = {"explorer.exe", "textinputhost.exe", "applicationframehost.exe", "systemsettings.exe"}
 
 
@@ -102,6 +105,7 @@ def start_menu_apps() -> dict[str, str]:
         Path(os.environ.get(variable, "")) / "Microsoft" / "Windows" / "Start Menu" / "Programs"
         for variable in ("APPDATA", "PROGRAMDATA")
     ]
+    # Installers add these shortcuts next to the app itself.
     skip = ("uninstall", "readme", "help", "documentation", "website", "license")
     apps: dict[str, str] = {}
     for root in roots:
