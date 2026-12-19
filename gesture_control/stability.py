@@ -77,9 +77,11 @@ class SwipeDetector:
         if self._started_at is None:
             self._started_at = t
         self._history.append((t, x, y, is_open))
+        # Keep only the samples inside the sliding time window.
         while self._history and t - self._history[0][0] > self.cfg.window_s:
             self._history.popleft()
 
+        # A hand entering the frame moves sideways too, so wait before accepting swipes.
         if t - self._started_at < self.cfg.arm_after_s:
             return None
         if len(self._history) < self.cfg.min_samples:
@@ -89,6 +91,7 @@ class SwipeDetector:
         dx, dy = x - x0, y - y0
         if abs(dx) < self.cfg.min_distance:
             return None
+        # Reject diagonal movement; a swipe has to be mostly horizontal.
         if abs(dy) > self.cfg.max_vertical_ratio * abs(dx):
             return None
         open_share = sum(1 for s in self._history if s[3]) / len(self._history)
@@ -96,6 +99,7 @@ class SwipeDetector:
             return None
 
         direction = SWIPE_RIGHT if dx > 0 else SWIPE_LEFT
+        # Bringing the hand back after a swipe looks like a swipe the other way.
         is_return_stroke = (
             self._last_direction is not None
             and direction != self._last_direction
