@@ -14,6 +14,7 @@ from .widgets import button
 
 
 def rotation(angles):
+    # Combined rotation matrix, applied in the order X, Y, then Z.
     x, y, z = np.radians(angles)
     a, b, c = np.cos([x, y, z])
     u, v, w = np.sin([x, y, z])
@@ -31,9 +32,11 @@ def project(points, angles, size, zoom=1, perspective=True):
         points = np.asarray(points, float)
     except (ValueError, TypeError):
         return None
+    # MediaPipe always gives 21 landmarks; anything else cannot be drawn as a hand.
     if points.shape != (21, 3) or not np.isfinite(points).all():
         return None
     q = (points - points.mean(0)) @ rotation(angles).T
+    # Scale to a unit sphere so every hand fills the view equally.
     q /= max(0.001, np.linalg.norm(q, axis=1).max())
     if perspective:
         q[:, :2] *= 4 / (4 + q[:, 2:3])
@@ -124,6 +127,7 @@ class Hand(QWidget):
             points = [QPointF(*v[:2]) for v in q]
             items = [((q[i, 2] + q[j, 2]) / 2, i, j) for i, j in HAND_CONNECTIONS if self.mode != 1]
             items.extend((v[2], i, i) for i, v in enumerate(q))
+            # Draw the farthest parts first so nearer ones cover them.
             for z, i, j in sorted(items, reverse=True):
                 if i != j:
                     for width, color in [(6, theme.ACCENT_TEXT), (3, theme.ACCENT)]:
@@ -209,6 +213,7 @@ class Dial(QWidget):
     def popup(self):
         pos = QCursor.pos()
         area = (QGuiApplication.screenAt(pos) or QGuiApplication.primaryScreen()).availableGeometry()
+        # Centre on the cursor, but keep the whole dial on the screen.
         side = min(480, area.width(), area.height())
         self.resize(side, side)
         self.move(
@@ -239,6 +244,7 @@ class Dial(QWidget):
             selected = self.index == i
             p.setBrush(QColor(theme.ACCENT if selected else theme.CARD))
             p.setPen(QPen(QColor(theme.BORDER), 2))
+            # Qt measures angles in 1/16 degree, anticlockwise from 3 o'clock; slot 0 sits at the top.
             p.drawPie(box, int((90 - width * (i + 0.5)) * 16), int(width * 16))
             a = math.radians(i * width)
             x, y = r * 0.675 * math.sin(a), -r * 0.675 * math.cos(a)
