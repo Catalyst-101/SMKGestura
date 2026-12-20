@@ -123,6 +123,7 @@ class DashboardPage(Page):
     def switch_view(self, index):
         self.preview.setVisible(index != 1)
         self.spatial.setVisible(index != 0)
+        # Split view needs the inspector's space on a narrow window.
         if index == 2 and self.width() < 1000 and not self._expanded_preview:
             self._toggle_expand()
 
@@ -133,6 +134,7 @@ class DashboardPage(Page):
 
     def _sync_mode(self) -> None:
         practice = self.state.profile.general.practice_mode
+        # Block signals so that showing the saved value does not save it again.
         self.practice_toggle.blockSignals(True)
         self.practice_toggle.setChecked(practice)
         self.practice_toggle.blockSignals(False)
@@ -175,6 +177,7 @@ class DashboardPage(Page):
         self._sync_mode()
 
     def _on_frame(self, image) -> None:
+        # Skip the scaling work when nobody can see the picture.
         if self.preview.isVisible() and not self.window().isMinimized():
             self.preview.setPixmap(
                 bgr_to_pixmap(image).scaled(self.preview.size(), Qt.KeepAspectRatio, Qt.SmoothTransformation)
@@ -209,6 +212,7 @@ class DashboardPage(Page):
 
     def add_activity(self, message: str) -> None:
         self.activity_list.insertItem(0, f"{datetime.now():%H:%M:%S}  {message}")
+        # Newest entries are at the top, so trim the oldest from the bottom.
         while self.activity_list.count() > 100:
             self.activity_list.takeItem(self.activity_list.count() - 1)
 

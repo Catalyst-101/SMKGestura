@@ -72,6 +72,7 @@ class CaptureDialog(QDialog):
         if status == EngineController.RUNNING:
             self._begin_phase(0)
         elif status == EngineController.STOPPED:
+            # We started the camera, so done() has to stop it again.
             self.owns_engine = True
             self.message.setText("Starting the camera...")
             self.controller.start(silent=True)
@@ -93,6 +94,7 @@ class CaptureDialog(QDialog):
 
     def _begin_phase(self, index: int) -> None:
         if self.controller.engine is not None:
+            # Poses shown while recording must not trigger any actions.
             self.controller.engine.inhibit = True
             if hasattr(self.controller.engine, "router"):
                 self.controller.engine.router.cancel()
@@ -106,6 +108,7 @@ class CaptureDialog(QDialog):
     def advance(self, seconds: float) -> None:
         """Move the countdown forward. The timer calls this; tests can call it directly."""
         self._elapsed += seconds
+        # Each phase starts with a countdown, then measures.
         if not self._measuring:
             self.message.setText(f"Get ready... {max(self.PREPARE_S - self._elapsed, 0):.1f}s")
             if self._elapsed >= self.PREPARE_S:
@@ -159,6 +162,7 @@ class CaptureDialog(QDialog):
 
     def done(self, result: int) -> None:
         self._stop_timer()
+        # The controller outlives this dialog, so disconnect from it explicitly.
         for signal, slot in (
             (self.controller.frame_ready, self._show_frame),
             (self.controller.failed, self._on_failed),
@@ -196,6 +200,7 @@ class RecordPoseDialog(CaptureDialog):
         profile = self.controller.state.profile
         sampler = samplers[0]
         shown = [pose for pose in sampler.ready_poses if pose]
+        # Only treat it as a ready-made pose if it was seen in most of the frames.
         if len(shown) > len(sampler.ready_poses) / 2:
             used_by = profile.pose_taken_by(max(set(shown), key=shown.count), self.editing_id)
             if used_by is not None:
