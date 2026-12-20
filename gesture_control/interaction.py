@@ -145,10 +145,13 @@ def load_tools(data):
 
 
 def sector(dx, dy, count, radius, previous=None):
+    # Inside the dead zone nothing is selected.
     if math.hypot(dx, dy) < radius:
         return None
+    # Angle clockwise from straight up, as image y points down.
     a = math.atan2(dx, -dy)
     width = math.tau / count
+    # Hold the current sector slightly past its edge (0.5) so it does not flicker.
     if previous is not None and abs(math.remainder(a - previous * width, math.tau)) < width * 0.58:
         return previous
     return math.floor(a / width + 0.5) % count
@@ -187,9 +190,11 @@ class Sequence:
             if invalid:
                 self.message = "Unexpected gesture • start again"
             return
+        # A finished macro waits as pending while a longer one could still match.
         complete = [m for m in matches if len(m.trigger) == len(self.path)]
         self.options = [m for m in matches if m not in complete]
         if complete:
+            # Prefer a macro made for this app over one that works everywhere.
             self.pending = max(complete, key=lambda m: bool(m.scope))
             if not self.options:
                 winner = self.pending
@@ -231,6 +236,7 @@ class Interaction:
         self.active = False
         self.selected = None
         self.sequence.reset()
+        # Ignore input briefly, so the pose that ended this does not start something else.
         self.block = t + 0.65
         self.locked = True
         self.note = note
@@ -304,6 +310,7 @@ class Interaction:
             self.stable_pose = key
             if key != "NONE":
                 event = key
+        # After an action, wait for a neutral hand or open palm before accepting a new pose.
         if self.locked:
             self.open.clear()
             if key in ("NONE", "OPEN_PALM") and self.count >= 4:
@@ -325,6 +332,7 @@ class Interaction:
                 self.selected = index
                 self.moved = t
                 self.armed = False
+            # The confirm pose must be made after choosing a sector, not carried into it.
             if key != w.confirm:
                 self.armed = True
             if event == w.confirm and index is not None and self.armed:
@@ -369,6 +377,7 @@ class Interaction:
             and all(k in LABELS or (p.find_custom(k) and p.find_custom(k).enabled) for k in m.trigger)
         ]
         was = bool(self.sequence.path)
+        # Hold back normal gestures while the hand shows the first pose of a macro.
         reserving = not was and any(m.trigger[0] == key for m in choices)
         m = self.sequence.feed(event, t, choices)
         if m:
