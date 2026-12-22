@@ -3,10 +3,9 @@
 from datetime import datetime
 
 from PySide6.QtCore import Qt, QTimer
-from PySide6.QtWidgets import QFrame, QHBoxLayout, QListWidget, QSizePolicy, QVBoxLayout
+from PySide6.QtWidgets import QComboBox, QFrame, QHBoxLayout, QListWidget, QSizePolicy, QVBoxLayout
 
 from gesture_control import APP_NAME, app_watch
-from gesture_control.gui import theme
 from gesture_control.gui.page_gestures import gesture_display_name, gesture_summary
 from gesture_control.gui.state import AppState, EngineController
 from gesture_control.gui.widgets import Page, Toggle, bgr_to_pixmap, button, label
@@ -31,7 +30,9 @@ class DashboardPage(Page):
         controls.addWidget(self.start_button)
         controls.addWidget(self.pause_button)
         controls.addSpacing(10)
-        self.practice_toggle = Toggle(state.profile.general.practice_mode, "Practice safely without executing desktop actions")
+        self.practice_toggle = Toggle(
+            state.profile.general.practice_mode, "Practice safely without executing desktop actions"
+        )
         self.practice_toggle.toggled.connect(self._set_practice)
         controls.addWidget(self.practice_toggle)
         controls.addWidget(label("Practice mode"))
@@ -51,7 +52,10 @@ class DashboardPage(Page):
         view_head.setObjectName("viewportHeader")
         vh = QHBoxLayout(view_head)
         vh.setContentsMargins(12, 5, 10, 5)
-        vh.addWidget(label("CAMERA  /  LIVE VIEW", "viewportCaption"))
+        self.views = QComboBox()
+        self.views.addItems(["Camera", "3D hand", "Split view"])
+        self.views.setAccessibleName("Workspace view")
+        vh.addWidget(self.views)
         vh.addStretch(1)
         self.cam_state = label("Offline", "statusLabel")
         vh.addWidget(self.cam_state)
@@ -62,7 +66,17 @@ class DashboardPage(Page):
         self.preview.setAlignment(Qt.AlignCenter)
         self.preview.setMinimumSize(320, 220)
         self.preview.setSizePolicy(QSizePolicy.Expanding, QSizePolicy.Expanding)
-        view.addWidget(self.preview, 1)
+        from .spatial import Inspector
+
+        self.spatial = Inspector()
+        self.spatial.hide()
+        self.preview.setSizePolicy(QSizePolicy.Ignored, QSizePolicy.Ignored)
+        self.preview.setMinimumWidth(160)
+        panes = QHBoxLayout()
+        panes.addWidget(self.preview, 1)
+        panes.addWidget(self.spatial, 1)
+        view.addLayout(panes, 1)
+        self.views.currentIndexChanged.connect(self.switch_view)
         main.addWidget(self.preview_panel, 4)
 
         self.side_rail = QFrame()
@@ -72,7 +86,15 @@ class DashboardPage(Page):
         rail.setSpacing(0)
         rail.addWidget(label("INSPECTOR", "viewportCaption"))
         self._fields = {}
-        for title in ("Tracking", "Hand", "Gesture", "Assigned action", "Operating mode", "Frame rate", "Foreground app"):
+        for title in (
+            "Tracking",
+            "Hand",
+            "Gesture",
+            "Assigned action",
+            "Operating mode",
+            "Frame rate",
+            "Foreground app",
+        ):
             row = QFrame()
             row.setObjectName("inspectorRow")
             col = QVBoxLayout(row)
@@ -97,6 +119,12 @@ class DashboardPage(Page):
         controller.stats_ready.connect(self._on_stats)
         state.changed.connect(self._sync_mode)
         self._on_state(controller.status)
+
+    def switch_view(self, index):
+        self.preview.setVisible(index != 1)
+        self.spatial.setVisible(index != 0)
+        if index == 2 and self.width() < 1000 and not self._expanded_preview:
+            self._toggle_expand()
 
     def _toggle_expand(self) -> None:
         self._expanded_preview = not self._expanded_preview
@@ -123,7 +151,11 @@ class DashboardPage(Page):
 
     def _on_state(self, status: str) -> None:
         c = EngineController
-        self.start_button.setText({c.STOPPED: "Start tracking", c.STARTING: "Starting…", c.RUNNING: "Stop tracking", c.STOPPING: "Stopping…"}[status])
+        self.start_button.setText(
+            {c.STOPPED: "Start tracking", c.STARTING: "Starting…", c.RUNNING: "Stop tracking", c.STOPPING: "Stopping…"}[
+                status
+            ]
+        )
         self.start_button.setEnabled(status in (c.STOPPED, c.RUNNING) and not self.controller.silent)
         self.pause_button.setEnabled(status == c.RUNNING and not self.controller.silent)
         self.practice_toggle.setEnabled(status == c.STOPPED)
@@ -144,12 +176,16 @@ class DashboardPage(Page):
 
     def _on_frame(self, image) -> None:
         if self.preview.isVisible() and not self.window().isMinimized():
-            self.preview.setPixmap(bgr_to_pixmap(image).scaled(self.preview.size(), Qt.KeepAspectRatio, Qt.SmoothTransformation))
+            self.preview.setPixmap(
+                bgr_to_pixmap(image).scaled(self.preview.size(), Qt.KeepAspectRatio, Qt.SmoothTransformation)
+            )
 
     def _on_stats(self, stats) -> None:
         mode = stats.status.mode.value
         self.pause_button.setText("Resume" if mode == "PAUSED" else "Pause")
-        self._fields["Tracking"].setText("Paused" if mode == "PAUSED" else "Hand tracked" if stats.tracking else "Searching")
+        self._fields["Tracking"].setText(
+            "Paused" if mode == "PAUSED" else "Hand tracked" if stats.tracking else "Searching"
+        )
         self._fields["Hand"].setText("Detected" if stats.tracking else "Not detected")
         gesture = gesture_display_name(self.state.profile, stats.status.gesture)
         self._fields["Gesture"].setText(gesture or "—")
@@ -184,4 +220,6 @@ class DashboardPage(Page):
 
     def _poll_front_app(self) -> None:
         current = self.watcher.current()
-        self._fields["Foreground app"].setText(APP_NAME if self.watcher.is_own_window() else app_watch.friendly_name(current[1]) if current else "Desktop")
+        self._fields["Foreground app"].setText(
+            APP_NAME if self.watcher.is_own_window() else app_watch.friendly_name(current[1]) if current else "Desktop"
+        )

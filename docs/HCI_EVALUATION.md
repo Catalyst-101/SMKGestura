@@ -7,7 +7,7 @@
 
 ## Interface structure
 
-The application uses a compact brand and status header, horizontal Workspace / Gestures / Applications / Practice / Settings tabs, a contextual Tools menu for Calibration, Permissions, and Gesture Guide, and a bottom desktop status bar. The window retains native dragging, resizing, minimize, maximize, close, and system tray behavior. At narrower widths, navigation tabs retain icons and tooltips while hiding text.
+The application uses a compact brand and status header, horizontal Workspace / Gesture Lab / Command Wheel / Macro Studio / Applications / Practice / Settings tabs, a contextual Tools menu for Calibration, Permissions, and Gesture Guide, and a bottom desktop status bar. The window retains native dragging, resizing, minimize, maximize, close, and system tray behavior. At narrower widths, navigation tabs retain icons and tooltips while hiding text.
 
 Workspace gives most of its width to the live camera viewport. Tracking, hand presence, recognized gesture, operating mode, and measured frame rate appear as labeled inspector rows. The action toolbar provides Start/Stop, Pause/Resume, Practice mode, and Calibration. Practice mode continues to use the safe dry-run controller, and the emergency pause shortcut remains visible in the status bar.
 
@@ -35,3 +35,56 @@ Qt vector drawing now constructs the palm from an angular polygon and fingers fr
 ## Verification record
 
 Automated tests can verify state wiring, theme persistence, navigation routes, list filtering, and safe practice behavior. They cannot establish webcam accuracy, display scaling quality, or usability scores. Live camera tests, multiple DPI settings, air-mouse pointing, and user observation should be conducted on supported Windows hardware before claiming those outcomes.
+
+
+## Upgrade review against Nielsen's heuristics
+
+1. **Status.** The selected sector and its name, expected next pose, and step number communicate state.
+2. **Real-world match.** Moving up selects the upper sector. The 3D model follows the observed pose.
+3. **Control.** Cancel pending actions or disable macros. Previously delivered keystrokes cannot be withdrawn.
+4. **Consistency.** Wheel and sequence dialogs reuse the action editor, icon family and theme. Keep permission names consistent with Settings.
+5. **Prevention.** Dead zone, deliberate confirmation, hysteresis and preflight address distinct errors. Test accidental activation separately.
+6. **Recognition.** Illustrated sequences and a labeled preview reduce memorization. Users still need to remember the global shortcut outside the app.
+7. **Flexibility.** App scopes, repeated poses, adjustable gaps, cooldowns and keyboard view controls support varied workflows.
+8. **Minimalism.** One viewport, optional split, and grouped editor fields limit simultaneous information.
+9. **Recovery.** Missing pose, disabled link and permission messages direct users to edit or authorize a specific action.
+10. **Help.** Pose demonstrations, practice and feature guides explain prerequisites. Test whether a novice finds them without help.
+
+**Design hypotheses.** Fitts's Law motivates short relative movements and large sectors. Hick's Law motivates a small configurable command set. Gestalt proximity groups each pose with its label, and a common region groups steps. Direct orbit manipulation gives fast visual feedback. These are hypotheses for evaluation. Compare four versus eight sectors and keyboard versus hand under counterbalanced order. Offer rest breaks and conventional input. A user who cannot comfortably sustain a pinch may prefer Peace confirmation or a keyboard. Do not assume universal motor accessibility.
+
+## Participant form (blank)
+
+Participant code ____  Date ____  Consent to observation ____
+Experience ____  Preferred hand or input ____  Accommodation requested ____  OS / camera / display scaling ____  Lighting ____
+Explain camera processing, storage and deletion. Use a disposable profile and harmless practice commands. No video recording. Allow withdrawal without penalty. Separate assisted trials and skipped tasks. Stop if the participant feels discomfort.
+
+| Task and success condition | Unassisted / assisted / failed / skipped | Seconds | Errors / unintended actions | Notes |
+|---|---|---|---|---|
+| 1 Start tracking and see a tracked hand | | | | |
+| 2 Open the wheel in rehearsal | | | | |
+| 3 Select the requested sector and confirm once | | | | |
+| 4 Cancel a different selection without dispatch | | | | |
+| 5 Save a two-pose macro and verify order | | | | |
+| 6 Match the sequence once in dry run | | | | |
+| 7 Rotate, zoom and reset the live 3D hand | | | | |
+| 8 Switch both themes and verify persistence | | | | |
+| 9 Pause pending work with Ctrl+Alt+G and verify cancellation | | | | |
+
+Time from instruction to success or stop. For radial selection start at wheel appearance. Count incorrect commands, retries and unintended activations separately. Report unassisted completions / eligible tasks, sequence completions / starts, unintended activations / controlled opportunities and median task times. Report sample sizes, missing data and fatigue. Satisfaction (1-5) ____  Discomfort before / after ____  Hardest step ____  Suggested change ____.
+
+## System Usability Scale response sheet
+
+Rate each statement from 1 (strongly disagree) to 5 (strongly agree) after the tasks. Use the standard SUS wording for a formal study. Reference: John Brooke, SUS: A quick and dirty usability scale (1996).
+
+1. I think that I would like to use this system frequently. ____
+2. I found the system unnecessarily complex. ____
+3. I thought the system was easy to use. ____
+4. I think that I would need the support of a technical person to be able to use this system. ____
+5. I found the various functions in this system were well integrated. ____
+6. I thought there was too much inconsistency in this system. ____
+7. I would imagine that most people would learn to use this system very quickly. ____
+8. I found the system very cumbersome to use. ____
+9. I felt very confident using the system. ____
+10. I needed to learn a lot of things before I could get going with this system. ____
+
+For complete responses subtract 1 from each odd answer and subtract each even answer from 5. Multiply the sum by 2.5. Report a 0-100 score separately from accuracy. No responses or scores have been collected here.

@@ -27,6 +27,7 @@ from gesture_control.profile import BUILTINS, PERMISSIONS
 from gesture_control.steps import (
     APP,
     HOTKEY,
+    LEVEL,
     MAX_WAIT_MS,
     STEP_TYPES,
     SYSTEM,
@@ -70,7 +71,11 @@ def offer_permissions(parent, state: AppState, steps: list[Step]) -> None:
     if not missing:
         return
     names = ", ".join(PERMISSIONS[p].name for p in missing)
-    if ui.confirm(parent, "Allow this?", f"This gesture needs your permission for: {names}.\n\nAllow it? If not, the gesture won't work."):
+    if ui.confirm(
+        parent,
+        "Allow this?",
+        f"This gesture needs your permission for: {names}.\n\nAllow it? If not, the gesture won't work.",
+    ):
         for permission in missing:
             state.profile.permissions[permission] = True
 
@@ -102,6 +107,10 @@ class StepRow(QWidget):
         app_layout.addWidget(button("Browse", self._browse))
         self.url_edit = QLineEdit(placeholderText="https://example.com")
         self.text_edit = QLineEdit(placeholderText="Text to type")
+        self.level = QSpinBox()
+        self.level.setRange(0, 100)
+        self.level.setSuffix(" %")
+        self.level.setValue(30)
         self.wait_spin = QSpinBox()
         self.wait_spin.setRange(50, MAX_WAIT_MS)
         self.wait_spin.setSingleStep(100)
@@ -116,6 +125,7 @@ class StepRow(QWidget):
             URL: self.url_edit,
             TEXT: self.text_edit,
             WAIT: self.wait_spin,
+            LEVEL: self.level,
         }
         for page in self._pages.values():
             self.stack.addWidget(page)
@@ -132,7 +142,9 @@ class StepRow(QWidget):
         self.stack.setCurrentWidget(self._pages[self.type_combo.currentData()])
 
     def _browse(self) -> None:
-        path, _ = QFileDialog.getOpenFileName(self, "Choose an app", "", "Apps (*.exe *.lnk *.bat *.cmd);;All files (*)")
+        path, _ = QFileDialog.getOpenFileName(
+            self, "Choose an app", "", "Apps (*.exe *.lnk *.bat *.cmd);;All files (*)"
+        )
         if path:
             self.app_edit.setText(path)
 
@@ -149,6 +161,8 @@ class StepRow(QWidget):
             self.url_edit.setText(step.value)
         elif step.type == TEXT:
             self.text_edit.setText(step.value)
+        elif step.type == LEVEL and step.value.isdecimal():
+            self.level.setValue(int(step.value))
         elif step.type == WAIT and step.value.isdigit():
             self.wait_spin.setValue(int(step.value))
 
@@ -160,6 +174,7 @@ class StepRow(QWidget):
             APP: lambda: self.app_edit.text().strip(),
             URL: lambda: self.url_edit.text().strip(),
             TEXT: lambda: self.text_edit.text(),
+            LEVEL: lambda: str(self.level.value()),
             WAIT: lambda: str(self.wait_spin.value()),
         }[kind]()
         return Step(kind, value)
@@ -299,7 +314,9 @@ class ActionPicker(QWidget):
     def _on_app_chosen(self) -> None:
         if self.app_combo.currentData() != _CHOOSE_ANOTHER_APP:
             return
-        path, _ = QFileDialog.getOpenFileName(self, "Choose an app", "", "Apps (*.exe *.lnk *.bat *.cmd);;All files (*)")
+        path, _ = QFileDialog.getOpenFileName(
+            self, "Choose an app", "", "Apps (*.exe *.lnk *.bat *.cmd);;All files (*)"
+        )
         if path:
             self._select_app(path)
         else:
@@ -325,7 +342,9 @@ class ActionPicker(QWidget):
     def _toggle_advanced(self) -> None:
         if self.is_advanced:
             steps = self.advanced.steps()
-            if len(steps) > 1 and not ui.confirm(self, "Keep only the first step?", "Going back to one action keeps only the first step."):
+            if len(steps) > 1 and not ui.confirm(
+                self, "Keep only the first step?", "Going back to one action keeps only the first step."
+            ):
                 return
             self.set_steps(steps[:1], force_simple=True)
         else:
@@ -406,17 +425,28 @@ class StepTester:
         self._timer = QTimer(parent)
         self._timer.setSingleShot(True)
         self._timer.timeout.connect(self._fire)
+        controller.state_changed.connect(self._interrupt)
         self._steps: list[Step] = []
         self._runner: StepRunner | None = None
         self.on_result = lambda text: None
 
+    def _interrupt(self, status):
+        if status == EngineController.STARTING:
+            self._timer.stop()
+            if self._runner:
+                self._runner.cancel()
+
     def schedule(self, steps: list[Step]) -> None:
+        if self.controller.status != EngineController.STOPPED:
+            return self.on_result("Stop tracking before testing actions.")
         self._steps = steps
         self._timer.start(self.DELAY_MS)
 
     def _fire(self) -> None:
         from gesture_control.os_control import DryRunController, SystemController
 
+        if self.controller.is_active:
+            return self.on_result("Stop tracking before testing actions.")
         practice = self.state.profile.general.practice_mode
         os_ctl = DryRunController() if practice else SystemController()
         self._runner = StepRunner(os_ctl, lambda p: self.state.profile.permissions.get(p, False))
@@ -527,14 +557,18 @@ class GestureEditor(QDialog):
         heading.addWidget(GestureDemo(gesture_id, side=170), 0)
         text = QVBoxLayout()
         text.addWidget(label(info.name, "title"))
-        text.addWidget(label("\n".join(f"{i}.  {step}" for i, step in enumerate(GUIDE_STEPS[gesture_id], 1)), "muted", wrap=True))
+        text.addWidget(
+            label("\n".join(f"{i}.  {step}" for i, step in enumerate(GUIDE_STEPS[gesture_id], 1)), "muted", wrap=True)
+        )
         text.addStretch(1)
         heading.addLayout(text, 1)
         layout.addLayout(heading)
 
         self.editor = None
         if self.is_mode:
-            layout.addWidget(label("This gesture has a fixed job, so there's nothing to choose here.", "muted", wrap=True))
+            layout.addWidget(
+                label("This gesture has a fixed job, so there's nothing to choose here.", "muted", wrap=True)
+            )
         else:
             layout.addWidget(label("What should this gesture do?", "section"))
             self.editor = ActionPicker(list(self.binding.steps))
