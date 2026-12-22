@@ -19,6 +19,7 @@ def resolve_font_family() -> str:
             return "Inter"
     return "Segoe UI"
 
+
 # Spacing scale (multiples of 4)
 SPACE_1 = 4
 SPACE_2 = 8
@@ -569,6 +570,10 @@ QMenu::item:disabled {{
 }}
 QRadioButton {{
     spacing: 8px;
+    color: {p.text};
+}}
+QListWidget::item:selected {{
+    background: {p.selected};
     color: {p.text};
 }}
 QListWidget {{

@@ -6,7 +6,7 @@ SMKGestura is a desktop application for controlling common computer tasks with h
 
 The main desktop interface uses Python and PySide6. It has a live Workspace, a searchable gesture library, application profiles, a safe Practice mode, and settings for camera, calibration, permissions, and appearance.
 
-![SMKGestura Workspace in Light Mode, with tracking stopped](docs/images/readme/light_workspace.png)
+![SMKGestura Workspace in Light Mode, with tracking stopped](docs/presentation_evidence/light_workspace.png)
 
 *Workspace with the camera intentionally off. The viewport shows live video and hand landmarks after tracking starts; no live feed is simulated in these screenshots.*
 
@@ -21,33 +21,49 @@ The main desktop interface uses Python and PySide6. It has a live Workspace, a s
 - **Tune recognition:** Calibrate pinch range, choose a camera device, and adjust supported timing and swipe settings.
 - **Stay in control:** Pause or resume with **Ctrl+Alt+G**, use explicit capability permissions, and optionally keep a compact preview pinned when the main window is minimized.
 
+## New desktop tools
+
+Use the source launch below for this working tree. An older release ZIP does not include these changes.
+
+- [Command Wheel](docs/COMMAND_WHEEL.md) starts disabled. Enable and save it, then select **Practice wheel**. From idle hold up index, middle and ring fingers or press **Ctrl+Alt+W** with the hand visible. Move your palm, then confirm with the volume pinch. Fist or Esc cancels.
+- [Macro Studio](docs/GESTURE_MACROS.md) links an ordered pose sequence to one or more steps. Try Peace then Fist in Dry run. The first pose reserves control. Disable the macro to restore the original mapping. Stop any current camera session before starting a new rehearsal.
+- [3D hand](docs/COMPUTER_GRAPHICS.md) is in the Workspace view selector. Choose Split view, drag to rotate, scroll to zoom and press R to reset. It uses the same detected hand as the preview.
+
+![Wheel configuration](docs/presentation_evidence/light_wheel.png)
+
+![Unsaved example workflow in Macro Studio](docs/presentation_evidence/dark_unsaved_draft.png)
+
+**Privacy and recovery.** Settings store macros, shortcuts, typed content and wheel links in plain JSON. Avoid secrets. Check Tools > Permissions if a step is blocked. Exit pointer or volume mode before using the wheel. When a linked workflow disappears, edit its sector. Esc cancels remaining steps. **Ctrl+Alt+G** pauses or resumes. Completed steps cannot be reversed.
+
+See [architecture](docs/SYSTEM_ARCHITECTURE.md), [HCI study form](docs/HCI_EVALUATION.md), [test record](docs/TESTING.md), [credits](docs/CONTRIBUTIONS.md), [evidence](docs/presentation_evidence/README.md) and [presentation notes](SMKGestura_Presentation_Information.md).
+
 ## Interface tour
 
-### Gestures
+### Gesture Lab
 
 Search and filter the gesture library, inspect how each gesture is performed, enable or disable it, change its action, or open it directly in Practice. Each gesture has one full-width row; **Details** reveals extra instructions or timing.
 
-![Full-width gesture rows and technical hand illustrations](docs/images/readme/light_gestures.png)
+![Full-width gesture rows and technical hand illustrations](docs/presentation_evidence/light_gestures.png)
 
 ### Practice
 
 Choose a gesture, start the practice camera, and compare the live recognition result with the diagram and instructions. Practice uses a dry-run controller so desktop actions do not fire.
 
-![Practice mode with a gesture demonstration and camera area](docs/images/readme/light_practice.png)
+![Practice mode with a gesture demonstration and camera area](docs/presentation_evidence/light_practice.png)
 
 ### Applications
 
 The Applications page controls global versus listed-app scope and holds app-specific gesture mappings. This image shows the initial empty state before any application profiles are added.
 
-![Applications page before profiles are added](docs/images/readme/light_applications.png)
+![Applications page before profiles are added](docs/presentation_evidence/light_applications.png)
 
 ### Light and Dark modes
 
 Light Mode is the default. The theme switch in the header applies immediately, and the choice persists in the local profile.
 
-![Workspace in Dark Mode](docs/images/readme/dark_workspace.png)
+![Workspace in Dark Mode](docs/presentation_evidence/dark_workspace.png)
 
-![Settings in Dark Mode](docs/images/readme/dark_settings.png)
+![Settings in Dark Mode](docs/presentation_evidence/dark_settings.png)
 
 ## Quick start on Windows
 

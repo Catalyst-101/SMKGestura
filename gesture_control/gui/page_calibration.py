@@ -6,7 +6,6 @@ import json
 
 from PySide6.QtCore import Qt, QTimer
 from PySide6.QtWidgets import (
-    QFrame,
     QHBoxLayout,
     QProgressBar,
     QSizePolicy,
@@ -15,7 +14,6 @@ from PySide6.QtWidgets import (
 
 from config import load_config
 from gesture_control.calibrate import compute_calibration
-from gesture_control.gui import icons, theme
 from gesture_control.gui import widgets as ui
 from gesture_control.gui.illustrations import GestureStill, frame_at
 from gesture_control.gui.state import AppState, EngineController
@@ -37,7 +35,10 @@ class CalibrationPage(Page):
     MEASURE_S = 3.0
     _TICK_MS = 50
     _PHASES = (
-        ("Step 1 of 2 · Closed Pinch", "Touch your thumb and index fingertips together with your other three fingers extended."),
+        (
+            "Step 1 of 2 · Closed Pinch",
+            "Touch your thumb and index fingertips together with your other three fingers extended.",
+        ),
         ("Step 2 of 2 · Wide Spread", "Spread your thumb and index finger apart as wide as is comfortable."),
     )
 
@@ -165,7 +166,9 @@ class CalibrationPage(Page):
             return
         self.state.calibration_path.unlink(missing_ok=True)
         self.refresh_status()
-        self.feedback_banner.set_banner("Calibration reset to factory defaults. Applies on next tracking start.", "info")
+        self.feedback_banner.set_banner(
+            "Calibration reset to factory defaults. Applies on next tracking start.", "info"
+        )
 
     def begin(self) -> None:
         self._samplers = []
@@ -200,6 +203,10 @@ class CalibrationPage(Page):
         self.feedback_banner.set_banner(error, "error")
 
     def _begin_phase(self, index: int) -> None:
+        if self.controller.engine is not None:
+            self.controller.engine.inhibit = True
+            if hasattr(self.controller.engine, "router"):
+                self.controller.engine.router.cancel()
         self._phase = index
         self._elapsed = 0.0
         self._measuring = False
@@ -258,6 +265,7 @@ class CalibrationPage(Page):
             self.feedback_banner.set_banner("Calibration complete and saved to calibration.json.", "success")
             self.refresh_status()
         finally:
+            engine.inhibit = False
             self.start_btn.setText("Recalibrate")
             self.start_btn.setEnabled(True)
             if self._owns_engine:
@@ -276,6 +284,7 @@ class CalibrationPage(Page):
             self._timer.stop()
             self._phase = -1
             if self.controller.engine is not None:
+                self.controller.engine.inhibit = False
                 self.controller.engine.sampler = None
             if self._owns_engine:
                 self._owns_engine = False

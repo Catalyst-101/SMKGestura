@@ -92,6 +92,10 @@ class CaptureDialog(QDialog):
         self._phase = -1
 
     def _begin_phase(self, index: int) -> None:
+        if self.controller.engine is not None:
+            self.controller.engine.inhibit = True
+            if hasattr(self.controller.engine, "router"):
+                self.controller.engine.router.cancel()
         self._phase = index
         self._elapsed = 0.0
         self._measuring = False
@@ -162,6 +166,7 @@ class CaptureDialog(QDialog):
         ):
             signal.disconnect(slot)
         if self.controller.engine is not None:
+            self.controller.engine.inhibit = False
             self.controller.engine.sampler = None
         if self.owns_engine:
             self.controller.stop()
@@ -223,6 +228,4 @@ class CalibrationDialog(CaptureDialog):
         if len(touch.pinch_ratios) < 20 or len(spread.pinch_ratios) < 20:
             raise ValueError("Your hand wasn't visible for long enough. Keep it in view and try again.")
         values = compute_calibration(touch.pinch_ratios, spread.pinch_ratios)
-        self.controller.state.calibration_path.write_text(
-            json.dumps(values, indent=2) + "\n", encoding="utf-8"
-        )
+        self.controller.state.calibration_path.write_text(json.dumps(values, indent=2) + "\n", encoding="utf-8")

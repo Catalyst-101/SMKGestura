@@ -13,6 +13,8 @@ from pathlib import Path
 from config import ROOT, ActionConfig
 from gesture_control.steps import APP, SYSTEM, URL, Step
 
+from .interaction import Macro, Wheel, load_tools
+
 log = logging.getLogger(__name__)
 
 PROFILE_PATH = ROOT / "user_data" / "settings.json"
@@ -52,7 +54,9 @@ class BuiltinInfo:
 
 
 BUILTINS = {
-    "pointer_mode": BuiltinInfo("Pointer (air mouse)", "Point with your index finger and hold. Open your palm to finish", "mode"),
+    "pointer_mode": BuiltinInfo(
+        "Pointer (air mouse)", "Point with your index finger and hold. Open your palm to finish", "mode"
+    ),
     "click": BuiltinInfo("Click", "While pointing, pinch thumb to index. Pinch and move to drag", "pointer"),
     "double_click": BuiltinInfo("Double click", "While pointing, raise your middle finger too", "pointer"),
     "open_app": BuiltinInfo("Open an app", "Make a fist with your thumb pointing up", "action", "thumbs_up"),
@@ -152,6 +156,8 @@ class Profile:
     custom: list[CustomGesture] = field(default_factory=list)
     apps: list[ConnectedApp] = field(default_factory=list)
     scope: str = SCOPE_ALL
+    wheel: Wheel = field(default_factory=Wheel)
+    macros: list[Macro] = field(default_factory=list)
     general: GeneralSettings = field(default_factory=GeneralSettings)
 
     def gesture_name(self, gesture_id: str) -> str:
@@ -171,6 +177,8 @@ class Profile:
 
     def pose_taken_by(self, pose_id: str, ignore_id: str | None = None) -> str | None:
         """The name of the gesture a new one would clash with by using this pose, if any."""
+        if self.wheel.enabled and pose_id == self.wheel.pose:
+            return "Command Wheel"
         custom = self.gesture_using_pose(pose_id, ignore_id)
         if custom is not None:
             return custom.name
@@ -223,6 +231,9 @@ class Profile:
         for gesture in self.custom:
             if gesture.enabled and permission in required_permissions(gesture.steps):
                 names.append(gesture.name)
+        names.extend(m.name for m in self.macros if m.enabled and permission in required_permissions(m.steps))
+        if self.wheel.enabled:
+            names.extend("Wheel: " + s.title for s in self.wheel.slots if permission in required_permissions(s.steps))
         return names
 
 
@@ -281,6 +292,7 @@ def profile_from_dict(data: dict) -> Profile:
     general_data = {k: v for k, v in data.get("general", {}).items() if k in known}
     if general_data.get("theme") not in ("light", "dark"):
         general_data["theme"] = "light"
+    profile.wheel, profile.macros = load_tools(data)
     profile.general = GeneralSettings(**general_data)
     return profile
 

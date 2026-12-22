@@ -59,6 +59,7 @@ class EngineController(QObject):
         self.practice = False
         # A silent run only exists to watch your hand for a recording. It can't act.
         self.silent = False
+        self.purpose = ""
         self.compact_preview = False
         self._stop = threading.Event()
         self._thread: threading.Thread | None = None
@@ -73,13 +74,14 @@ class EngineController(QObject):
     def is_active(self) -> bool:
         return self.status in (self.STARTING, self.RUNNING)
 
-    def start(self, practice: bool = False, silent: bool = False) -> None:
+    def start(self, practice: bool = False, silent: bool = False, *, purpose="") -> None:
         if self.status != self.STOPPED:
             return
         if not self.state.profile.permissions.get("camera"):
             self.failed.emit("The Camera permission is off. Add it on the Permissions page to start.")
             return
-        self.practice = practice or silent
+        self.purpose = purpose
+        self.practice = practice or silent or bool(purpose)
         self.silent = silent
         self._stop = threading.Event()
         self._set_status(self.STARTING)
@@ -90,9 +92,13 @@ class EngineController(QObject):
         if self.is_active:
             self._set_status(self.STOPPING)
             self._stop.set()
+            if self.engine and hasattr(self.engine, "router"):
+                self.engine.router.cancel()
 
     def toggle_pause(self) -> None:
         if self.engine is not None:
+            if hasattr(self.engine, "router"):
+                self.engine.router.cancel()
             self.engine.toggle_pause.set()
 
     def set_compact_preview(self, compact: bool) -> None:
@@ -102,6 +108,8 @@ class EngineController(QObject):
 
     def shutdown(self, timeout: float = 5.0) -> None:
         """Stop and wait, for when the whole app is exiting."""
+        if self.engine and hasattr(self.engine, "router"):
+            self.engine.router.cancel()
         self._stop.set()
         if self._thread is not None:
             self._thread.join(timeout)
@@ -113,6 +121,12 @@ class EngineController(QObject):
     def _push_profile(self) -> None:
         if self.engine is not None:
             # The engine reads this from another thread, so it gets its own copy.
+            if hasattr(self.engine, "router") and (
+                self.engine.profile.permissions != self.state.profile.permissions
+                or self.engine.profile.macros != self.state.profile.macros
+                or self.engine.profile.wheel != self.state.profile.wheel
+            ):
+                self.engine.router.cancel()
             self.engine.set_profile(copy.deepcopy(self.state.profile))
             self.engine.preview_enabled = self.state.profile.general.show_preview or self.silent
 
@@ -125,6 +139,9 @@ class EngineController(QObject):
         cfg.capture.camera_index = profile.general.camera_index
         os_ctl = DryRunController() if self.practice else SystemController()
         engine = GestureEngine(cfg, os_ctl, profile)
+        engine.tools.wheel_only = self.purpose == "wheel"
+        if self.purpose.startswith("test:"):
+            engine.tools.test = self.purpose[5:]
         engine.preview_enabled = profile.general.show_preview or self.silent
         engine.compact_preview = self.compact_preview
         return engine
@@ -137,6 +154,7 @@ class EngineController(QObject):
 
             com.CoInitialize()
         hotkey = None
+        extra = None
         error = None
         try:
             from gesture_control.engine import start_pause_hotkey
@@ -144,7 +162,31 @@ class EngineController(QObject):
             self.engine = self._make_engine(copy.deepcopy(self.state.profile))
             if not self.silent:
                 combo = self.engine.cfg.actions.pause_hotkey or _PAUSE_HOTKEY_FALLBACK
-                hotkey = start_pause_hotkey(combo, self.engine.toggle_pause)
+                hotkey = start_pause_hotkey(combo, self.engine.toggle_pause, self.engine.router.cancel)
+            if not self.silent:
+                try:
+                    from pynput.keyboard import GlobalHotKeys
+
+                    tools = self.engine.tools
+
+                    def escape():
+                        if (
+                            tools.open.is_set()
+                            or tools.request
+                            or tools.active
+                            or tools.sequence.path
+                            or tools.router.runner.busy
+                        ):
+                            tools.cancel.set()
+                            tools.router.cancel()
+
+                    keys = {"<esc>": escape}
+                    if getattr(self.engine, "profile", None) and self.engine.profile.wheel.enabled:
+                        keys[self.engine.profile.wheel.shortcut] = tools.open.set
+                    extra = GlobalHotKeys(keys)
+                    extra.start()
+                except Exception as exc:
+                    log.warning("Wheel shortcuts unavailable: %s", exc)
             last_frame = last_stats = 0.0
 
             def on_frame(image, stats) -> None:
@@ -163,6 +205,8 @@ class EngineController(QObject):
             log.exception("Engine stopped")
             error = str(exc)
         finally:
+            if extra is not None:
+                extra.stop()
             if hotkey is not None:
                 hotkey.stop()
             self.engine = None

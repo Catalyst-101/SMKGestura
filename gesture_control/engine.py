@@ -21,6 +21,8 @@ from gesture_control.profile import BUILTINS, POSE_BUILTINS, Profile
 from gesture_control.recognizer import Gesture, GestureReading, GestureRecognizer
 from gesture_control.router import ProfileRouter
 
+from .interaction import Interaction
+
 log = logging.getLogger(__name__)
 
 
@@ -60,6 +62,10 @@ class GestureEngine:
         self.os = os_ctl
         self.profile = profile
         self.router = ProfileRouter(profile, os_ctl)
+        self.tools = Interaction(self.router)
+        self.inhibit = False
+        self.latest = None
+        self.ready = None
         self.mapper = ActionMapper(cfg, os_ctl, self.router)
         self.recognizer = GestureRecognizer(cfg.recognizer)
         self.overlay = Overlay(cfg.ui, cfg.pointer, debug=debug)
@@ -91,16 +97,18 @@ class GestureEngine:
 
     def _handle_sampling(self, t: float) -> None:
         # While sampling, nothing fires: a recorded pose must not trigger actions.
-        sampling = self.sampler is not None
+        sampling = self.inhibit or self.sampler is not None
         if sampling != self._paused_for_sampling:
             self._paused_for_sampling = sampling
             if sampling:
+                self.tools.stop(t)
                 self._paused_before_sampling = self.mapper.paused
                 self.mapper.set_paused(True, t)
             else:
                 self.mapper.set_paused(self._paused_before_sampling, t)
 
     def _recognize(self, hand: HandData) -> GestureReading:
+        self.ready = None
         reading = self.recognizer.recognize(hand.world, hand.raw_image, hand.aspect)
         sampler = self.sampler
         in_idle = self.mapper.mode is Mode.IDLE
@@ -112,6 +120,7 @@ class GestureEngine:
             ready = ready_pose_of(
                 reading, hand.world, hand.raw_image, hand.aspect, self.cfg.recognizer.fist_thumb_max_ratio
             )
+            self.ready = ready
             if sampler is not None:
                 sampler.features.append(features)
                 sampler.labels.append(reading.gesture)
@@ -159,13 +168,32 @@ class GestureEngine:
             while not stop.is_set():
                 frame = camera.read(timeout=0.25)
                 now = time.monotonic()
+                if stop.is_set():
+                    break
                 if self._pending_profile is not None:
                     pending, self._pending_profile = self._pending_profile, None
+                    if self.tools.active or self.tools.sequence.path or self.tools.request:
+                        self.tools.stop(now)
                     self._apply_profile(pending)
                 if self.toggle_pause.is_set():
                     self.toggle_pause.clear()
-                    self.mapper.set_paused(not self.mapper.paused, now)
+                    self.tools.stop(
+                        now, "Resumed" if self.mapper.paused and not self._paused_for_sampling else "Paused"
+                    )
+                    self.mapper.set_paused(self._paused_for_sampling or not self.mapper.paused, now)
+                    if self._paused_for_sampling:
+                        self._paused_before_sampling = True
                 if frame is None:
+                    self.latest = None
+                    if (
+                        self.tools.active
+                        or self.tools.sequence.path
+                        or self.tools.request
+                        or self.tools.open.is_set()
+                        or self.router.runner.busy
+                    ):
+                        self.tools.stop(now, "Camera interrupted")
+                    self.mapper.update(None, now)
                     continue
                 frames += 1
                 frame_times.append(frame.timestamp)
@@ -188,7 +216,32 @@ class GestureEngine:
                             detector.reset_filters()
                             self.recognizer.reset()
                             filters_cleared = True
-                    status = self.mapper.update(reading, frame.timestamp)
+                    tools = self.tools
+                    if stop.is_set():
+                        break
+                    if self.mapper.paused or self.inhibit or self.toggle_pause.is_set() or self.sampler is not None:
+                        if tools.active or tools.sequence.path or tools.open.is_set() or self.router.runner.busy:
+                            tools.stop(now)
+                        tools.request = None
+                        consumed = self.toggle_pause.is_set()
+                    elif self.mapper.mode is Mode.IDLE:
+                        consumed = tools.update(reading, self.ready, frame.timestamp, hand.aspect if hand else 1)
+                    else:
+                        tools.open.clear()
+                        tools.request = None
+                        consumed = False
+                    if consumed or self.inhibit or self.sampler is not None:
+                        self.mapper.stabilizer.reset()
+                        self.mapper.swipe.reset()
+                        status = self.mapper._status()
+                    else:
+                        status = self.mapper.update(reading, frame.timestamp)
+                    self.latest = (
+                        frame.timestamp,
+                        hand.world.copy() if hand else None,
+                        reading,
+                        self.ready if hand else None,
+                    )
 
                 if on_frame is None:
                     continue
@@ -206,6 +259,8 @@ class GestureEngine:
                 on_frame(image, EngineStats(fps, latest_ms, hand is not None, status, position))
         finally:
             # Runs on any exit, so a held mouse button is never left pressed.
+            self.latest = None
+            self.tools.stop(time.monotonic())
             self.mapper.close(time.monotonic())
             if camera is not None:
                 camera.stop()
@@ -224,12 +279,17 @@ class GestureEngine:
         )
 
 
-def start_pause_hotkey(combo: str, toggle: threading.Event):
+def start_pause_hotkey(combo: str, toggle: threading.Event, cancel=None):
     """Listen for the global pause shortcut. Failing to is not fatal: P still works."""
     try:
         from pynput.keyboard import GlobalHotKeys
 
-        listener = GlobalHotKeys({combo: toggle.set})
+        def pause():
+            toggle.set()
+            if cancel:
+                cancel()
+
+        listener = GlobalHotKeys({combo: pause})
         listener.start()
         return listener
     except Exception as exc:

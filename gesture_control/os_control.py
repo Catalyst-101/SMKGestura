@@ -192,28 +192,20 @@ class _CommandVolume:
 
 class _MacVolume(_CommandVolume):
     def get(self) -> float:
-        out = subprocess.check_output(
-            ["osascript", "-e", "output volume of (get volume settings)"], text=True
-        )
+        out = subprocess.check_output(["osascript", "-e", "output volume of (get volume settings)"], text=True)
         return int(out.strip()) / 100.0
 
     def _apply(self, level: float) -> None:
-        subprocess.run(
-            ["osascript", "-e", f"set volume output volume {round(level * 100)}"], check=True
-        )
+        subprocess.run(["osascript", "-e", f"set volume output volume {round(level * 100)}"], check=True)
 
 
 class _PulseVolume(_CommandVolume):
     def get(self) -> float:
-        out = subprocess.check_output(
-            ["pactl", "get-sink-volume", "@DEFAULT_SINK@"], text=True
-        )
+        out = subprocess.check_output(["pactl", "get-sink-volume", "@DEFAULT_SINK@"], text=True)
         return int(re.search(r"(\d+)%", out).group(1)) / 100.0
 
     def _apply(self, level: float) -> None:
-        subprocess.run(
-            ["pactl", "set-sink-volume", "@DEFAULT_SINK@", f"{round(level * 100)}%"], check=True
-        )
+        subprocess.run(["pactl", "set-sink-volume", "@DEFAULT_SINK@", f"{round(level * 100)}%"], check=True)
 
 
 def _platform_key() -> str:
@@ -311,6 +303,19 @@ class SystemController:
             self._volume.set(level)
         except Exception as exc:
             log.warning("Could not set the volume: %s", exc)
+
+    def workflow_volume(self, level: float) -> None:
+        # COM endpoints belong to the thread that created them.
+        if sys.platform == "win32":
+            import comtypes
+
+            comtypes.CoInitialize()
+            try:
+                _WindowsVolume().set(level)
+            finally:
+                comtypes.CoUninitialize()
+        else:
+            self.set_volume(level)
 
     def refresh_audio_device(self) -> None:
         """Pick up the current default device, which may have changed since the last use."""

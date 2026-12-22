@@ -6,12 +6,14 @@ import logging
 import logging.handlers
 import os
 import sys
+import time
 
 from PySide6.QtCore import (
     QEvent,
     QObject,
     QSize,
     Qt,
+    QTimer,
     Signal,
 )
 from PySide6.QtGui import QAction, QColor, QFont, QIcon, QPainter, QPixmap
@@ -50,6 +52,9 @@ from gesture_control.gui.pages import (
 from gesture_control.gui.state import AppState, EngineController
 from gesture_control.gui.widgets import StatusBadge, label
 from gesture_control.shell_integration import ICON_PATH
+
+from .spatial import Dial
+from .workflows import Studio, WheelPage
 
 log = logging.getLogger("gesture_control")
 
@@ -134,6 +139,9 @@ class MainWindow(QMainWindow):
         self.permissions = PermissionsPage(state, controller)
         self.guide = GestureGuidePage(state)
         self.settings = SettingsPage(state, controller)
+        self.wheel = WheelPage(state, controller)
+        self.studio = Studio(state, controller)
+        self.dial = Dial(True)
         self._nav = QButtonGroup(self)
         self.nav_buttons: dict[str, QPushButton] = {}
 
@@ -145,6 +153,8 @@ class MainWindow(QMainWindow):
         for item in (
             ("Workspace", "workspace", "Live camera and control", self.dashboard),
             ("Gestures", "gestures", "Gesture library and mappings", self.gestures),
+            ("Command Wheel", "wheel", "Radial actions", self.wheel),
+            ("Macro Studio", "studio", "Gesture sequences", self.studio),
             ("Applications", "apps", "Application profiles", self.apps),
             ("Practice", "practice", "Safe gesture training", self.practice),
             ("Settings", "settings", "Preferences and system access", self.settings),
@@ -155,7 +165,11 @@ class MainWindow(QMainWindow):
         self.tools_button.setObjectName("navTool")
         menu = QMenu(self.tools_button)
         self.tools_button.setMenu(menu)
-        for title, page in (("Calibration", self.calibration), ("Permissions", self.permissions), ("Gesture Guide", self.guide)):
+        for title, page in (
+            ("Calibration", self.calibration),
+            ("Permissions", self.permissions),
+            ("Gesture Guide", self.guide),
+        ):
             self.stack.addWidget(page)
             menu.addAction(title, lambda p=page, n=title: self._select_page(n, "", p))
         nav_layout.addWidget(self.tools_button)
@@ -167,12 +181,19 @@ class MainWindow(QMainWindow):
         status_layout = QHBoxLayout(self.status_bar)
         status_layout.setContentsMargins(16, 3, 16, 3)
         self.status_text = label("Camera offline", "statusLabel")
-        status_layout.addWidget(self.status_text)
-        status_layout.addStretch(1)
+        from PySide6.QtWidgets import QSizePolicy
+
+        self.status_text.setSizePolicy(QSizePolicy.Ignored, QSizePolicy.Preferred)
+        status_layout.addWidget(self.status_text, 1)
         status_layout.addWidget(label("Local processing  ·  Emergency pause: Ctrl+Alt+G", "statusLabel"))
         outer.addWidget(self.status_bar)
 
-        self.dashboard.calibrate_quick_btn.clicked.connect(lambda: self._select_page("Calibration", "", self.calibration))
+        self.dashboard.header.addWidget(ui.button("Wheel", self.nav_buttons["Command Wheel"].click, icon_name="wheel"))
+        self.gestures.page_title_label.setText("Gesture Lab")
+        self.gestures.header.addWidget(ui.button("Calibrate", self.dashboard.calibrate_quick_btn.click))
+        self.dashboard.calibrate_quick_btn.clicked.connect(
+            lambda: self._select_page("Calibration", "", self.calibration)
+        )
         self.gestures.on_practice = self._open_practice
         self.settings.open_permissions = lambda: self._select_page("Permissions", "", self.permissions)
         self.nav_buttons["Workspace"].setChecked(True)
@@ -187,6 +208,92 @@ class MainWindow(QMainWindow):
 
         self._refresh_theme_assets()
         self._on_state(controller.status)
+
+        self.destroyed.connect(self.dial.deleteLater)
+        self.poll = QTimer(self)
+        self.poll.timeout.connect(self.sync_tools)
+        self.poll.start(40)
+        self.last_tool = ""
+        self.note_until = 0
+        self.flash_until = 0
+
+    def sync_tools(self):
+        c = self.controller
+        e = c.engine if c.status == c.RUNNING else None
+        tools = getattr(e, "tools", None)
+        hand = self.dashboard.spatial.hand
+        sample = getattr(e, "latest", None)
+        live = sample and time.monotonic() - sample[0] < 0.6
+        points = sample[1] if live else None
+        if hand.points is not points:
+            hand.points = points
+            if hand.isVisible():
+                hand.update()
+        if tools and tools.test and not e.mapper.paused:
+            m = next((m for m in e.profile.macros if m.id == tools.test), None)
+            step = len(tools.sequence.path)
+            self.studio.show_target(
+                m.trigger[step] if m and step < len(m.trigger) and not tools.locked and not tools.running else None
+            )
+        else:
+            self.studio.show_target(None)
+        if not tools or e.mapper.paused or e.inhibit:
+            self.dial.hide()
+            return
+        wheel, selected = e.profile.wheel, tools.selected
+        if selected is not None and not 0 <= selected < len(wheel.slots):
+            selected = None
+        if tools.active and live:
+            self.dial.feedback = ""
+            self.dial.wheel = wheel
+            self.dial.index = selected
+            if not self.dial.isVisible():
+                self.dial.popup()
+            self.dial.update()
+        elif self.dial.isVisible():
+            if not self.dial.feedback and live and not tools.active:
+                self.flash_until = time.monotonic() + 0.55
+                self.dial.feedback = tools.note[:32]
+                self.dial.update()
+            elif not live or time.monotonic() > self.flash_until:
+                self.dial.hide()
+        runner = e.router.runner
+        mode = (
+            "Wheel"
+            if tools.active
+            else "Workflow"
+            if runner.busy
+            else "Sequence"
+            if tools.sequence.path
+            else "Macro test"
+            if tools.test
+            else ""
+        )
+        if mode:
+            self.dashboard._fields["Operating mode"].setText(mode)
+            if live and sample[2]:
+                r = sample[2]
+                self.dashboard._fields["Gesture"].setText(
+                    e.profile.gesture_name(r.custom) if r.custom else r.gesture.value
+                )
+            self.dashboard._fields["Assigned action"].setText(
+                wheel.slots[selected].title if tools.active and selected is not None else mode
+            )
+        note = runner.status if runner.busy else tools.note
+        if tools.locked:
+            note += "  /  Release to neutral"
+        if note != self.last_tool:
+            self.note_until = time.monotonic() + 3
+            self.last_tool = note
+            if note:
+                self.dashboard.add_activity(note)
+                self.studio.status.setText(note)
+        if not mode and not tools.locked and time.monotonic() > self.note_until:
+            note = ""
+        if not note and not mode:
+            self.status_text.setText("Practice simulation" if c.practice else "Active control")
+        if note or mode:
+            self.status_text.setText(("Simulation  /  " if c.practice else "") + (note or mode)[:78])
 
     def _on_theme_changed(self, _mode: str) -> None:
         self._refresh_theme_assets()
@@ -217,9 +324,10 @@ class MainWindow(QMainWindow):
 
     def resizeEvent(self, event) -> None:
         super().resizeEvent(event)
-        compact = self.width() < 900
+        compact = self.width() < 1160
         for nav, name, _, _, _ in self._nav_meta:
-            nav.setText("" if compact else name)
+            nav.setText("" if compact else "Gesture Lab" if name == "Gestures" else name)
+            nav.setAccessibleName(name)
             nav.setMinimumWidth(42 if compact else 0)
         self.tools_button.setText("" if compact else "Tools")
         self.tools_button.setIcon(icons.line_icon("settings", 17, theme.TEXT_SECONDARY))
@@ -245,9 +353,7 @@ class MainWindow(QMainWindow):
                 QPixmap(str(logo_file)).scaled(32, 32, Qt.KeepAspectRatio, Qt.SmoothTransformation)
             )
         self.theme_toggle_btn.setText("Light" if is_dark else "Dark")
-        self.theme_toggle_btn.setIcon(
-            icons.line_icon("sun" if is_dark else "moon", 15, theme.TEXT_SECONDARY)
-        )
+        self.theme_toggle_btn.setIcon(icons.line_icon("sun" if is_dark else "moon", 15, theme.TEXT_SECONDARY))
         self._refresh_nav_icons()
         self._on_state(self.controller.status)
 
@@ -374,6 +480,8 @@ class MainWindow(QMainWindow):
                 )
             return
         self.mini_view.unpin()
+        self.poll.stop()
+        self.dial.hide()
         self.controller.shutdown()
         if self.tray is not None:
             self.tray.hide()
@@ -388,9 +496,7 @@ class MainWindow(QMainWindow):
 def _setup_logging() -> _ActivityHandler:
     _LOG_PATH.parent.mkdir(parents=True, exist_ok=True)
     log.setLevel(logging.INFO)
-    file_handler = logging.handlers.RotatingFileHandler(
-        _LOG_PATH, maxBytes=500_000, backupCount=1, encoding="utf-8"
-    )
+    file_handler = logging.handlers.RotatingFileHandler(_LOG_PATH, maxBytes=500_000, backupCount=1, encoding="utf-8")
     file_handler.setFormatter(logging.Formatter("%(asctime)s %(levelname)s %(name)s: %(message)s"))
     log.addHandler(file_handler)
     activity = _ActivityHandler()

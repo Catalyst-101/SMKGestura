@@ -13,7 +13,21 @@ def _draw_icon_shape(p: QPainter, name: str, color: QColor) -> None:
     p.setPen(pen)
     p.setBrush(Qt.NoBrush)
 
-    if name == "workspace":
+    if name == "wheel":
+        p.drawEllipse(QPointF(12, 12), 9, 9)
+        p.drawEllipse(QPointF(12, 12), 3, 3)
+        for _ in range(6):
+            p.drawLine(12, 3, 12, 9)
+            p.translate(12, 12)
+            p.rotate(60)
+            p.translate(-12, -12)
+    elif name == "studio":
+        for x, y in [(5, 6), (19, 6), (19, 18)]:
+            p.drawEllipse(QPointF(x, y), 2.5, 2.5)
+        p.drawLine(8, 6, 16, 6)
+        p.drawLine(19, 9, 19, 15)
+        p.drawLine(5, 18, 16, 18)
+    elif name == "workspace":
         p.drawRect(QRectF(3, 4, 18, 15))
         p.drawLine(QPointF(3, 9), QPointF(21, 9))
         p.drawLine(QPointF(15, 9), QPointF(15, 19))
@@ -43,7 +57,9 @@ def _draw_icon_shape(p: QPainter, name: str, color: QColor) -> None:
         p.drawLine(QPointF(17, 12), QPointF(21, 12))
         p.drawEllipse(QRectF(6, 6, 12, 12))
     elif name == "permissions":
-        p.drawPolygon([QPointF(12, 3), QPointF(19, 6), QPointF(19, 12.5), QPointF(12, 20.5), QPointF(5, 12.5), QPointF(5, 6)])
+        p.drawPolygon(
+            [QPointF(12, 3), QPointF(19, 6), QPointF(19, 12.5), QPointF(12, 20.5), QPointF(5, 12.5), QPointF(5, 6)]
+        )
         p.drawPolyline([QPointF(9, 12), QPointF(11.2, 14.2), QPointF(15.5, 9.5)])
     elif name == "settings":
         p.drawLine(QPointF(4, 7), QPointF(20, 7))

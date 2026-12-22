@@ -20,6 +20,7 @@ TEXT = "text"
 APP = "app"
 URL = "url"
 WAIT = "wait"
+LEVEL = "level"
 
 # Display label and the permission each step type needs (None: no permission needed).
 STEP_TYPES = {
@@ -29,6 +30,7 @@ STEP_TYPES = {
     URL: ("Open website", "websites"),
     TEXT: ("Type text", "typing"),
     WAIT: ("Wait", None),
+    LEVEL: ("Set volume", "volume"),
 }
 
 SYSTEM_ACTIONS = {
@@ -103,6 +105,8 @@ def validate_step(step: Step) -> str | None:
         return None
     if step.type == TEXT:
         return None if step.value else "Enter the text to type."
+    if step.type == LEVEL:
+        return None if value.isdecimal() and len(value) <= 3 and int(value) <= 100 else "Choose volume from 0 to 100%."
     if step.type == WAIT:
         if not value.isdigit() or not 0 < int(value) <= MAX_WAIT_MS:
             return f"Wait time must be 1 to {MAX_WAIT_MS} milliseconds."
@@ -124,6 +128,8 @@ def describe_step(step: Step) -> str:
         return f'Type "{preview}"'
     if step.type == WAIT:
         return f"Wait {int(step.value) / 1000:g}s" if step.value.isdigit() else "Wait"
+    if step.type == LEVEL:
+        return f"Set volume to {step.value}%"
     return step.type
 
 
@@ -153,13 +159,21 @@ class StepRunner:
         self._cancel = threading.Event()
         self._worker: threading.Thread | None = None
 
-    def run(self, steps: list[Step]) -> str | None:
+    status = "Idle"
+
+    @property
+    def busy(self):
+        return self._worker is not None and self._worker.is_alive()
+
+    def run(self, steps: list[Step], *, background=False) -> str | None:
         """Start the steps. Returns why they were refused, or None if they started."""
         # All or nothing: half a sequence could leave things in a surprising state.
         missing = sorted(p for p in required_permissions(steps) if not self.is_allowed(p))
         if missing:
             return "needs permission: " + ", ".join(missing)
-        if len(steps) == 1 and steps[0].type in self._INSTANT:
+        if self.busy:
+            return "another sequence is still running"
+        if not background and len(steps) == 1 and steps[0].type in self._INSTANT:
             # This runs on the engine thread, where one bad step must not stop gesture control.
             try:
                 self._run_step(steps[0])
@@ -167,8 +181,7 @@ class StepRunner:
                 log.warning("Step failed (%s): %s", describe_outcome(steps), exc)
                 return "the step failed, see the log"
             return None
-        if self._worker is not None and self._worker.is_alive():
-            return "another sequence is still running"
+        self.status = "Starting"
         self._cancel.clear()
         self._worker = threading.Thread(target=self._run_all, args=(steps,), daemon=True)
         self._worker.start()
@@ -178,14 +191,24 @@ class StepRunner:
         self._cancel.set()
 
     def _run_all(self, steps: list[Step]) -> None:
-        for step in steps:
+        for index, step in enumerate(steps, 1):
             if self._cancel.is_set():
+                self.status = "Cancelled"
+                return
+            if any(not self.is_allowed(k) for k in required_permissions([step])):
+                self.status = "Stopped - permission revoked"
+                return
+            self.status = f"Step {index}/{len(steps)} - {describe_outcome([step])}"
+            if self._cancel.is_set():
+                self.status = "Cancelled"
                 return
             try:
                 self._run_step(step)
             except Exception as exc:
+                self.status = f"Step {index} failed - see diagnostics"
                 log.warning("Step failed (%s): %s", describe_outcome([step]), exc)
                 return
+        self.status = "Cancelled" if self._cancel.is_set() else "Completed"
 
     def _run_step(self, step: Step) -> None:
         if step.type == SYSTEM:
@@ -200,5 +223,9 @@ class StepRunner:
             # Settings files can be edited by hand, so this is checked again at run time.
             if validate_step(step) is None:
                 self.os.open_url(step.value)
+        elif step.type == LEVEL:
+            if validate_step(step):
+                raise ValueError("Invalid level")
+            getattr(self.os, "workflow_volume", self.os.set_volume)(int(step.value) / 100)
         elif step.type == WAIT:
             self._cancel.wait(min(int(step.value), MAX_WAIT_MS) / 1000.0)
