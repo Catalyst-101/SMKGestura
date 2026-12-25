@@ -1,5 +1,13 @@
 # Verification and hardware checklist
 
+## Spatial upgrade verification
+
+After cleanup, 437 existing tests passed. The integrated Windows offscreen run passed **461 tests** in 34.31 seconds, including 24 workspace cases. Run `.\.venv\Scripts\python.exe -m pytest -q --tb=short` with QT_QPA_PLATFORM set to offscreen. The new tests use synthetic events, temporary storage and mocked window operations. They cover discovery filters, work-area math, perspective selection, restore and undo, counts, ink, keyboard guards, legacy settings, pause, lost hands, two-hand scaling, swipes, exclusive routing and step permissions. Ruff checked the changed Python files. Both the isolated PyInstaller bundle and the repository executable returned OK from --self-test.
+
+Windows probes used an independently launched disposable editor. Discovery, DWM registration, activation, minimize, maximize, restore, half-width placement, profile application, undo to original bounds, a programmatically supplied annotation stroke, one virtual letter received by the intended editor and a confirmed close request were exercised. A live camera session in spatial dry-run mode emitted samples, stopped emitting on pause, resumed and shut down. Theme and size checks used fixture windows. These checks do not measure physical gesture accuracy or prove thumbnail content for every app.
+
+Still test actual hands across the full flow, multiple physical monitors and mixed DPI, busy and elevated apps, delayed relaunch, long sessions, live presentations, secure content and the packaged app on a clean PC. Use non-sensitive windows and confirm focus before typing. Prior test records below are historical.
+
 Use PowerShell at the repository root with the existing virtual environment.
 
 ```powershell

@@ -41,7 +41,7 @@ from gesture_control.gui.widgets import (
 from gesture_control.profile import BUILTINS, PERMISSIONS, default_bindings
 
 _PERMISSION_CATEGORIES = (
-    ("Mouse & Cursor Control", ("mouse",)),
+    ("Mouse & Cursor Control", ("mouse", "windows")),
     ("Keyboard & Text Input", ("keyboard", "typing")),
     ("Camera & Media", ("camera", "volume")),
     ("Application Launching & Web", ("open_apps", "websites")),
@@ -91,7 +91,11 @@ class PermissionsPage(Page):
             "Blocked": "Windows is blocking camera access. Allow desktop apps in Windows settings so SMKGestura can see your hand.",
             "Unknown": "Unable to read the Windows camera privacy status.",
         }
-        tones = {"Allowed": ("Allowed", "success", "check"), "Blocked": ("Blocked", "error", "warning"), "Unknown": ("Unknown", "neutral", None)}
+        tones = {
+            "Allowed": ("Allowed", "success", "check"),
+            "Blocked": ("Blocked", "error", "warning"),
+            "Unknown": ("Unknown", "neutral", None),
+        }
         badge_text, tone, icon_name = tones[status]
         self.privacy_badge.set_status(badge_text, tone, icon_name)
         self.privacy_label.setText(descriptions[status])
@@ -175,7 +179,10 @@ class SettingsPage(Page):
     )
 
     def __init__(self, state: AppState, controller: EngineController) -> None:
-        super().__init__("Settings", "Configure appearance, camera, tracking thresholds, startup behavior, and workspace preferences.")
+        super().__init__(
+            "Settings",
+            "Configure appearance, camera, tracking thresholds, startup behavior, and workspace preferences.",
+        )
         self.state = state
         self.controller = controller
         general = state.profile.general
@@ -187,7 +194,9 @@ class SettingsPage(Page):
         app_layout.setContentsMargins(16, 14, 16, 14)
         app_layout.setSpacing(8)
         app_layout.addWidget(label("Color Theme", "rowTitle"))
-        app_layout.addWidget(label("Light Mode is the default workspace theme. Changes apply immediately.", "muted", wrap=True))
+        app_layout.addWidget(
+            label("Light Mode is the default workspace theme. Changes apply immediately.", "muted", wrap=True)
+        )
         theme_row = QHBoxLayout()
         theme_row.setSpacing(16)
         self.light_radio = QRadioButton("Light Mode (Default)")
@@ -248,7 +257,13 @@ class SettingsPage(Page):
         tuning_layout.setContentsMargins(16, 14, 16, 14)
         tuning_layout.setSpacing(10)
         tuning_layout.addWidget(label("Swipe travel distance", "rowTitle"))
-        tuning_layout.addWidget(label("Fraction of frame width required for swipe gestures. Shorter is easier, longer reduces accidental swipes.", "muted", wrap=True))
+        tuning_layout.addWidget(
+            label(
+                "Fraction of frame width required for swipe gestures. Shorter is easier, longer reduces accidental swipes.",
+                "muted",
+                wrap=True,
+            )
+        )
         slider_row = QHBoxLayout()
         self.swipe = QSlider(Qt.Horizontal)
         self.swipe.setRange(*self.SWIPE_RANGE)
@@ -304,11 +319,15 @@ class SettingsPage(Page):
         startup_form.setVerticalSpacing(12)
         startup_form.setHorizontalSpacing(24)
 
-        self.auto_start = Toggle(general.start_engine_on_launch, "Turn tracking on automatically when SMKGestura launches.")
+        self.auto_start = Toggle(
+            general.start_engine_on_launch, "Turn tracking on automatically when SMKGestura launches."
+        )
         self.auto_start.toggled.connect(lambda on: self._set("start_engine_on_launch", on))
         startup_form.addRow("Start tracking on launch", self.auto_start)
 
-        self.close_to_tray = Toggle(general.close_to_tray, "Keep running in the system tray when closing the main window.")
+        self.close_to_tray = Toggle(
+            general.close_to_tray, "Keep running in the system tray when closing the main window."
+        )
         self.close_to_tray.toggled.connect(lambda on: self._set("close_to_tray", on))
         startup_form.addRow("Keep running in system tray on close", self.close_to_tray)
 
@@ -335,13 +354,21 @@ class SettingsPage(Page):
         data_t.addWidget(label("Local user data & diagnostics", "rowTitle"))
         data_t.addWidget(label(f"Configuration path: {state.path}", "muted", wrap=True))
         data_row.addLayout(data_t, 1)
-        data_row.addWidget(button("Open Data Folder", lambda: QDesktopServices.openUrl(QUrl.fromLocalFile(str(state.path.parent)))))
+        data_row.addWidget(
+            button("Open Data Folder", lambda: QDesktopServices.openUrl(QUrl.fromLocalFile(str(state.path.parent))))
+        )
         adv_layout.addLayout(data_row)
 
         reset_row = QHBoxLayout()
         rt = QVBoxLayout()
         rt.addWidget(label("Reset default gesture bindings", "rowTitle"))
-        rt.addWidget(label("Restores built-in gestures to factory defaults. Your custom gestures and app profiles are kept.", "muted", wrap=True))
+        rt.addWidget(
+            label(
+                "Restores built-in gestures to factory defaults. Your custom gestures and app profiles are kept.",
+                "muted",
+                wrap=True,
+            )
+        )
         reset_row.addLayout(rt, 1)
         reset_row.addWidget(button("Reset Gestures", self.reset_gestures, "danger"))
         adv_layout.addLayout(reset_row)
@@ -393,7 +420,9 @@ class SettingsPage(Page):
                 f"volume: {cfg.volume.min_ratio:.2f}–{cfg.volume.max_ratio:.2f})."
             )
         else:
-            self.cal_summary.setText("Using factory default thresholds. Calibrate if clicking or volume feels too sensitive.")
+            self.cal_summary.setText(
+                "Using factory default thresholds. Calibrate if clicking or volume feels too sensitive."
+            )
 
     def calibrate(self) -> None:
         if ui.run_dialog(CalibrationDialog(self.controller, self)) == QDialog.Accepted:

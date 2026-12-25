@@ -1,5 +1,11 @@
 ﻿# SMKGestura interaction architecture
 
+## Spatial extension
+
+`app.pyw → MainWindow → EngineController → GestureEngine → CameraStream → HandDetector → GestureRecognizer` feeds one active mode. Desktop commands use Interaction, ActionMapper, ProfileRouter and StepRunner. A workspace action is terminal. Session checks discard stale requests. Local sessions use a dry-run controller and skip ordinary mapping. SpatialPage polls the latest timestamped LandmarkEvent every 30 ms and routes it to one contextual wheel, overview, arrangement draft or overlay. Switching mode stops incompatible work. A new camera thread can start only after the old session stops. The spatial state, graphics and Windows code remain separate.
+
+`windows.py` uses EnumWindows, process IDs, psutil, GetWindowPlacement, EnumDisplayMonitors, GetMonitorInfoW, DWM thumbnails, SetForegroundWindow, ShowWindow, ShowWindowAsync, SetWindowPos and a confirmed WM_CLOSE. `workspaces.py` owns the local records and matching. `gui/desks.py` orchestrates restoration. See [storage, safety and controls](SPATIAL_WORKSPACE.md) and [module map and future input contract](ANDROID_INTEGRATION_HANDOFF.md). The earlier architecture below describes the underlying desktop tools.
+
 Run `app.pyw` for the profile-backed desktop UI. `main.py` creates its own default bindings. See [diagrams](presentation_evidence/diagrams.md) for the system and interaction paths.
 
 ## Data flow and ownership
