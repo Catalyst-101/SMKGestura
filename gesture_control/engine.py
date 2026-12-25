@@ -16,6 +16,7 @@ from gesture_control.actions import ActionMapper, MapperStatus, Mode, screen_fra
 from gesture_control.capture import CameraStream
 from gesture_control.custom_gestures import CustomMatcher, pose_features, ready_pose_of
 from gesture_control.detection import HandData, HandDetector
+from gesture_control.inputs import FrameSource, LandmarkEvent
 from gesture_control.overlay import HudStats, Overlay
 from gesture_control.profile import BUILTINS, POSE_BUILTINS, Profile
 from gesture_control.recognizer import Gesture, GestureReading, GestureRecognizer
@@ -64,6 +65,9 @@ class GestureEngine:
         self.router = ProfileRouter(profile, os_ctl)
         self.tools = Interaction(self.router)
         self.inhibit = False
+        self.source_factory = None
+        self.local_mode = ""
+        self.local_sample = None
         self.latest = None
         self.ready = None
         self.mapper = ActionMapper(cfg, os_ctl, self.router)
@@ -151,7 +155,7 @@ class GestureEngine:
     ) -> RunSummary:
         """Runs until stop is set. on_frame gets the annotated picture, or None without preview."""
         detector = HandDetector(self.cfg.detection, self.cfg.filters)
-        camera: CameraStream | None = None
+        camera: FrameSource | None = None
         frame_times: deque[float] = deque(maxlen=60)
         inference_ms: deque[float] = deque(maxlen=600)
         hand: HandData | None = None
@@ -162,7 +166,7 @@ class GestureEngine:
         filters_cleared = True
         fps = 0.0
         try:
-            camera = CameraStream(self.cfg.capture).start()
+            camera = (self.source_factory or CameraStream)(self.cfg.capture).start()
             if on_started is not None:
                 on_started()
             while not stop.is_set():
@@ -184,6 +188,7 @@ class GestureEngine:
                     if self._paused_for_sampling:
                         self._paused_before_sampling = True
                 if frame is None:
+                    self.local_sample = None
                     self.latest = None
                     if (
                         self.tools.active
@@ -219,7 +224,19 @@ class GestureEngine:
                     tools = self.tools
                     if stop.is_set():
                         break
-                    if self.mapper.paused or self.inhibit or self.toggle_pause.is_set() or self.sampler is not None:
+                    if self.local_mode:
+                        # Dedicated dry run. Never offer local frames to desktop recognizers.
+                        self.local_sample = (
+                            None
+                            if self.mapper.paused or self.toggle_pause.is_set()
+                            else LandmarkEvent(
+                                f"camera:{self.cfg.capture.camera_index}", frame.timestamp, detector.hands, reading
+                            )
+                        )
+                        tools.request = None
+                        tools.open.clear()
+                        consumed = True
+                    elif self.mapper.paused or self.inhibit or self.toggle_pause.is_set() or self.sampler is not None:
                         if tools.active or tools.sequence.path or tools.open.is_set() or self.router.runner.busy:
                             tools.stop(now)
                         tools.request = None
@@ -252,6 +269,8 @@ class GestureEngine:
                 if self.preview_enabled:
                     if self.compact_preview:
                         self.overlay.draw_compact(frame.bgr, hand, status)
+                        if self.local_mode and len(detector.hands) == 2:
+                            self.overlay.draw_compact(frame.bgr, detector.hands[1], status)
                     else:
                         self.overlay.draw(frame.bgr, hand, reading, status, HudStats(fps, latest_ms), now)
                     image = frame.bgr
@@ -259,7 +278,7 @@ class GestureEngine:
                 on_frame(image, EngineStats(fps, latest_ms, hand is not None, status, position))
         finally:
             # Runs on any exit, so a held mouse button is never left pressed.
-            self.latest = None
+            self.latest = self.local_sample = None
             self.tools.stop(time.monotonic())
             self.mapper.close(time.monotonic())
             if camera is not None:

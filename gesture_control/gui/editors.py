@@ -35,6 +35,8 @@ from gesture_control.steps import (
     TEXT,
     URL,
     WAIT,
+    WORKSPACE,
+    WORKSPACE_ACTIONS,
     Step,
     StepRunner,
     app_name,
@@ -95,6 +97,14 @@ class StepRow(QWidget):
         self.type_combo.setFixedWidth(140)
         layout.addWidget(self.type_combo)
 
+        self.workspace_combo = QComboBox()
+        from ..profile import PROFILE_PATH
+        from ..workspaces import Workspaces
+
+        for k, v in WORKSPACE_ACTIONS.items():
+            self.workspace_combo.addItem(v, k)
+        for p in Workspaces(PROFILE_PATH.with_name("workspaces.json")).profiles:
+            self.workspace_combo.addItem("Restore " + p["name"], "profile:" + p["id"])
         self.system_combo = QComboBox()
         for key, name in SYSTEM_ACTIONS.items():
             self.system_combo.addItem(name, key)
@@ -120,6 +130,7 @@ class StepRow(QWidget):
         self.stack = QStackedWidget()
         self._pages = {
             SYSTEM: self.system_combo,
+            WORKSPACE: self.workspace_combo,
             HOTKEY: self.hotkey_edit,
             APP: app_box,
             URL: self.url_edit,
@@ -151,7 +162,11 @@ class StepRow(QWidget):
     def set_step(self, step: Step) -> None:
         self.type_combo.setCurrentIndex(max(self.type_combo.findData(step.type), 0))
         self._show_page()
-        if step.type == SYSTEM:
+        if step.type == WORKSPACE:
+            if self.workspace_combo.findData(step.value) < 0:
+                self.workspace_combo.addItem("Missing profile", step.value)
+            self.workspace_combo.setCurrentIndex(self.workspace_combo.findData(step.value))
+        elif step.type == SYSTEM:
             self.system_combo.setCurrentIndex(max(self.system_combo.findData(step.value), 0))
         elif step.type == HOTKEY:
             self.hotkey_edit.setText(step.value)
@@ -169,6 +184,7 @@ class StepRow(QWidget):
     def step(self) -> Step:
         kind = self.type_combo.currentData()
         value = {
+            WORKSPACE: lambda: self.workspace_combo.currentData(),
             SYSTEM: lambda: self.system_combo.currentData(),
             HOTKEY: lambda: self.hotkey_edit.text().strip(),
             APP: lambda: self.app_edit.text().strip(),
@@ -221,6 +237,8 @@ class StepEditor(QWidget):
         return [row.step() for row in self.rows]
 
     def first_error(self) -> str | None:
+        if any(s.type == WORKSPACE for s in self.steps()[:-1]):
+            return "Put workspace changes last."
         for number, step in enumerate(self.steps(), start=1):
             problem = validate_step(step)
             if problem:

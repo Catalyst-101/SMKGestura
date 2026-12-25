@@ -13,7 +13,20 @@ def _draw_icon_shape(p: QPainter, name: str, color: QColor) -> None:
     p.setPen(pen)
     p.setBrush(Qt.NoBrush)
 
-    if name == "wheel":
+    if name == "spatial":
+        for a, b in [
+            ((12, 2), (3, 7)),
+            ((12, 2), (21, 7)),
+            ((3, 7), (12, 12)),
+            ((12, 12), (21, 7)),
+            ((3, 7), (3, 17)),
+            ((21, 7), (21, 17)),
+            ((12, 12), (12, 22)),
+            ((3, 17), (12, 22)),
+            ((12, 22), (21, 17)),
+        ]:
+            p.drawLine(*a, *b)
+    elif name == "wheel":
         p.drawEllipse(QPointF(12, 12), 9, 9)
         p.drawEllipse(QPointF(12, 12), 3, 3)
         for _ in range(6):

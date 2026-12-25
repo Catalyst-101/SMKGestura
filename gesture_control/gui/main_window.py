@@ -141,6 +141,9 @@ class MainWindow(QMainWindow):
         self.settings = SettingsPage(state, controller)
         self.wheel = WheelPage(state, controller)
         self.studio = Studio(state, controller)
+        from .page_spatial import SpatialPage
+
+        self.spatial = SpatialPage(state, controller)
         self.dial = Dial(True)
         self._nav = QButtonGroup(self)
         self.nav_buttons: dict[str, QPushButton] = {}
@@ -152,6 +155,7 @@ class MainWindow(QMainWindow):
         nav_layout.setSpacing(2)
         for item in (
             ("Workspace", "workspace", "Live camera and control", self.dashboard),
+            ("Spatial View", "spatial", "Windows, profiles, annotation and keyboard", self.spatial),
             ("Gestures", "gestures", "Gesture library and mappings", self.gestures),
             ("Command Wheel", "wheel", "Radial actions", self.wheel),
             ("Macro Studio", "studio", "Gesture sequences", self.studio),
@@ -160,6 +164,14 @@ class MainWindow(QMainWindow):
             ("Settings", "settings", "Preferences and system access", self.settings),
         ):
             self._add_nav_item(nav_layout, *item)
+        self.nav_buttons["Macro Studio"].hide()
+        self.wheel.header.addWidget(
+            ui.button("Macro Studio", self.nav_buttons["Macro Studio"].click, icon_name="studio")
+        )
+        self.studio.header.addWidget(
+            ui.button("Command Wheel", self.nav_buttons["Command Wheel"].click, icon_name="wheel")
+        )
+        self.nav_buttons["Command Wheel"].setToolTip("Automation — Command Wheel and Macro Studio")
         nav_layout.addStretch(1)
         self.tools_button = QPushButton("Tools")
         self.tools_button.setObjectName("navTool")
@@ -229,6 +241,9 @@ class MainWindow(QMainWindow):
             hand.points = points
             if hand.isVisible():
                 hand.update()
+        if c.workspace:
+            self.dial.hide()
+            return
         if tools and tools.test and not e.mapper.paused:
             m = next((m for m in e.profile.macros if m.id == tools.test), None)
             step = len(tools.sequence.path)
@@ -313,9 +328,12 @@ class MainWindow(QMainWindow):
         self._nav_meta.append((nav, name, icon_name, subtitle, page))
 
     def _select_page(self, name: str, subtitle: str, page: QWidget) -> None:
+        if page in (self.practice, self.calibration) and self.controller.is_active and not self.controller.practice:
+            self.controller.stop()
+        self.controller.enter(self.spatial.mode if page is self.spatial else "")
         self.stack.setCurrentWidget(page)
         for nav, _, _, _, target in self._nav_meta:
-            nav.setChecked(target is page)
+            nav.setChecked(target is (self.wheel if page is self.studio else page))
         self._refresh_nav_icons()
 
     def _open_practice(self, gesture_id: str) -> None:
@@ -324,9 +342,9 @@ class MainWindow(QMainWindow):
 
     def resizeEvent(self, event) -> None:
         super().resizeEvent(event)
-        compact = self.width() < 1160
+        compact = self.width() < 1210
         for nav, name, _, _, _ in self._nav_meta:
-            nav.setText("" if compact else "Gesture Lab" if name == "Gestures" else name)
+            nav.setText("" if compact else {"Gestures": "Gesture Lab", "Command Wheel": "Automation"}.get(name, name))
             nav.setAccessibleName(name)
             nav.setMinimumWidth(42 if compact else 0)
         self.tools_button.setText("" if compact else "Tools")
@@ -362,7 +380,7 @@ class MainWindow(QMainWindow):
         out_of_sight = not self.isVisible() or self.isMinimized()
         running = self.controller.is_active and not self.controller.silent
         wanted = out_of_sight and running and general.show_preview and general.pin_camera
-        self.controller.set_compact_preview(wanted)
+        self.controller.set_compact_preview(wanted or bool(self.controller.workspace))
         if wanted:
             self.mini_view.pin()
         else:
@@ -383,7 +401,11 @@ class MainWindow(QMainWindow):
 
     def _on_state(self, status: str) -> None:
         c = EngineController
-        if status == c.RUNNING and self.controller.practice:
+        if status == c.RUNNING and self.controller.workspace:
+            text = self.controller.workspace + " • Dedicated input"
+            self.topbar_camera_badge.set_status("Camera: Live", "success", "camera")
+            self.topbar_tracking_badge.set_status(self.controller.workspace, "info", "practice")
+        elif status == c.RUNNING and self.controller.practice:
             text = "Practice Mode: safe simulation"
             self.topbar_camera_badge.set_status("Camera: Live", "success", "camera")
             self.topbar_tracking_badge.set_status("Tracking: Practice", "info", "practice")
@@ -414,6 +436,9 @@ class MainWindow(QMainWindow):
         if stats.status.mode.value == "PAUSED":
             self.topbar_tracking_badge.set_status("Tracking: Paused", "warning", "pause")
             self.status_text.setText("Paused · gestures ignored")
+        elif self.controller.workspace:
+            self.status_text.setText(self.controller.workspace + " • Dedicated input")
+            self.topbar_tracking_badge.set_status(self.controller.workspace, "info", "practice")
         elif self.controller.practice:
             self.topbar_tracking_badge.set_status("Tracking: Practice", "info", "practice")
         else:
@@ -434,7 +459,9 @@ class MainWindow(QMainWindow):
         menu = QMenu()
         menu.addAction(f"Open {APP_NAME}", self.show_window)
         self.tray_start = QAction("Start Tracking", self)
-        self.tray_start.triggered.connect(self.dashboard._toggle_engine)
+        self.tray_start.triggered.connect(
+            lambda: self.spatial.hands() if self.controller.workspace else self.dashboard._toggle_engine()
+        )
         menu.addAction(self.tray_start)
         self.tray_pause = QAction("Pause or Resume", self)
         self.tray_pause.triggered.connect(self.controller.toggle_pause)
@@ -479,6 +506,8 @@ class MainWindow(QMainWindow):
                     QSystemTrayIcon.Information,
                 )
             return
+        self.spatial.finish()
+        self.spatial.restore.cancel()
         self.mini_view.unpin()
         self.poll.stop()
         self.dial.hide()

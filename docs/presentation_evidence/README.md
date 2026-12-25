@@ -1,5 +1,7 @@
 ﻿# Evidence index
 
+These images predate Spatial View. The current desktop groups the wheel and Macro Studio under Automation. See [Spatial View](../SPATIAL_WORKSPACE.md) for current controls.
+
 All 30 PNGs come from the actual Qt widgets, in paired light_ and dark_ versions. Run `scripts/visual_review.py --evidence` on Windows to refresh. The camera is off.
 
 | Suffix | Meaning |

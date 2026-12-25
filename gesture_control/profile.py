@@ -33,13 +33,16 @@ class PermissionInfo:
 # Anything a ready-to-use gesture needs starts on. The rest start off and are offered the
 # first time a step needs them.
 PERMISSIONS = {
+    "windows": PermissionInfo(
+        "Window management", "Activate, arrange and manage selected windows. Closing requires confirmation.", False
+    ),
     "camera": PermissionInfo("Camera", "See your hand through the webcam. Frames are never saved.", True),
     "keyboard": PermissionInfo("Keyboard shortcuts", "Press media keys and shortcuts.", True),
     "mouse": PermissionInfo("Mouse control", "Move the cursor and click in air mouse mode.", True),
     "volume": PermissionInfo("System volume", "Change the volume with the pinch gesture.", True),
     "open_apps": PermissionInfo("Open apps", "Launch the apps that your gestures are set to open.", True),
     "websites": PermissionInfo("Open websites", "Open the web addresses that your gestures are set to open.", True),
-    "typing": PermissionInfo("Type text", "Type text that you write in a step.", False),
+    "typing": PermissionInfo("Type text", "Type configured text and send virtual keyboard input.", False),
     "startup": PermissionInfo("Start with Windows", "Open this app when you sign in.", False),
 }
 
