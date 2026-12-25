@@ -205,6 +205,9 @@ class DashboardPage(Page):
             action = describe_steps(custom.steps) if custom else "—"
         self._fields["Assigned action"].setText(action)
         self._fields["Operating mode"].setText("Practice simulation" if self.controller.practice else mode.title())
+        if self.controller.ink.active:
+            self._fields["Operating mode"].setText("Desktop annotation")
+            self._fields["Assigned action"].setText("Annotation toolbar")
         self._fields["Frame rate"].setText(f"{stats.fps:.0f} fps" if stats.fps else "Measuring…")
 
     def add_activity(self, message: str) -> None:

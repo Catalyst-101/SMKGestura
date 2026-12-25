@@ -141,9 +141,6 @@ class MainWindow(QMainWindow):
         self.settings = SettingsPage(state, controller)
         self.wheel = WheelPage(state, controller)
         self.studio = Studio(state, controller)
-        from .page_spatial import SpatialPage
-
-        self.spatial = SpatialPage(state, controller)
         self.dial = Dial(True)
         self._nav = QButtonGroup(self)
         self.nav_buttons: dict[str, QPushButton] = {}
@@ -155,7 +152,6 @@ class MainWindow(QMainWindow):
         nav_layout.setSpacing(2)
         for item in (
             ("Workspace", "workspace", "Live camera and control", self.dashboard),
-            ("Spatial View", "spatial", "Windows, profiles, annotation and keyboard", self.spatial),
             ("Gestures", "gestures", "Gesture library and mappings", self.gestures),
             ("Command Wheel", "wheel", "Radial actions", self.wheel),
             ("Macro Studio", "studio", "Gesture sequences", self.studio),
@@ -225,6 +221,9 @@ class MainWindow(QMainWindow):
         self.poll = QTimer(self)
         self.poll.timeout.connect(self.sync_tools)
         self.poll.start(40)
+        from .annotation_controller import AnnotationController
+
+        self.annotation = AnnotationController(self, state, controller)
         self.last_tool = ""
         self.note_until = 0
         self.flash_until = 0
@@ -241,8 +240,9 @@ class MainWindow(QMainWindow):
             hand.points = points
             if hand.isVisible():
                 hand.update()
-        if c.workspace:
+        if c.ink.active:
             self.dial.hide()
+            self.status_text.setText("Annotation active  ·  " + self.annotation.btn.toolTip())
             return
         if tools and tools.test and not e.mapper.paused:
             m = next((m for m in e.profile.macros if m.id == tools.test), None)
@@ -330,7 +330,6 @@ class MainWindow(QMainWindow):
     def _select_page(self, name: str, subtitle: str, page: QWidget) -> None:
         if page in (self.practice, self.calibration) and self.controller.is_active and not self.controller.practice:
             self.controller.stop()
-        self.controller.enter(self.spatial.mode if page is self.spatial else "")
         self.stack.setCurrentWidget(page)
         for nav, _, _, _, target in self._nav_meta:
             nav.setChecked(target is (self.wheel if page is self.studio else page))
@@ -342,7 +341,7 @@ class MainWindow(QMainWindow):
 
     def resizeEvent(self, event) -> None:
         super().resizeEvent(event)
-        compact = self.width() < 1210
+        compact = self.width() < 1160
         for nav, name, _, _, _ in self._nav_meta:
             nav.setText("" if compact else {"Gestures": "Gesture Lab", "Command Wheel": "Automation"}.get(name, name))
             nav.setAccessibleName(name)
@@ -380,7 +379,7 @@ class MainWindow(QMainWindow):
         out_of_sight = not self.isVisible() or self.isMinimized()
         running = self.controller.is_active and not self.controller.silent
         wanted = out_of_sight and running and general.show_preview and general.pin_camera
-        self.controller.set_compact_preview(wanted or bool(self.controller.workspace))
+        self.controller.set_compact_preview(wanted)
         if wanted:
             self.mini_view.pin()
         else:
@@ -401,11 +400,7 @@ class MainWindow(QMainWindow):
 
     def _on_state(self, status: str) -> None:
         c = EngineController
-        if status == c.RUNNING and self.controller.workspace:
-            text = self.controller.workspace + " • Dedicated input"
-            self.topbar_camera_badge.set_status("Camera: Live", "success", "camera")
-            self.topbar_tracking_badge.set_status(self.controller.workspace, "info", "practice")
-        elif status == c.RUNNING and self.controller.practice:
+        if status == c.RUNNING and self.controller.practice:
             text = "Practice Mode: safe simulation"
             self.topbar_camera_badge.set_status("Camera: Live", "success", "camera")
             self.topbar_tracking_badge.set_status("Tracking: Practice", "info", "practice")
@@ -436,9 +431,8 @@ class MainWindow(QMainWindow):
         if stats.status.mode.value == "PAUSED":
             self.topbar_tracking_badge.set_status("Tracking: Paused", "warning", "pause")
             self.status_text.setText("Paused · gestures ignored")
-        elif self.controller.workspace:
-            self.status_text.setText(self.controller.workspace + " • Dedicated input")
-            self.topbar_tracking_badge.set_status(self.controller.workspace, "info", "practice")
+        elif self.controller.ink.active:
+            self.topbar_tracking_badge.set_status("Annotation", "info", "check")
         elif self.controller.practice:
             self.topbar_tracking_badge.set_status("Tracking: Practice", "info", "practice")
         else:
@@ -459,9 +453,7 @@ class MainWindow(QMainWindow):
         menu = QMenu()
         menu.addAction(f"Open {APP_NAME}", self.show_window)
         self.tray_start = QAction("Start Tracking", self)
-        self.tray_start.triggered.connect(
-            lambda: self.spatial.hands() if self.controller.workspace else self.dashboard._toggle_engine()
-        )
+        self.tray_start.triggered.connect(self.dashboard._toggle_engine)
         menu.addAction(self.tray_start)
         self.tray_pause = QAction("Pause or Resume", self)
         self.tray_pause.triggered.connect(self.controller.toggle_pause)
@@ -506,8 +498,7 @@ class MainWindow(QMainWindow):
                     QSystemTrayIcon.Information,
                 )
             return
-        self.spatial.finish()
-        self.spatial.restore.cancel()
+        self.annotation.shutdown()
         self.mini_view.unpin()
         self.poll.stop()
         self.dial.hide()
@@ -604,6 +595,7 @@ def run_app(argv: list[str]) -> int:
     controller = EngineController(state)
     window = MainWindow(state, controller)
     activity.signals.message.connect(window.dashboard.add_activity)
+    window.annotation.listen()
     window.setup_tray()
     server.newConnection.connect(window.show_window)
 

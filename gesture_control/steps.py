@@ -23,16 +23,10 @@ WAIT = "wait"
 LEVEL = "level"
 
 # Display label and the permission each step type needs (None: no permission needed).
-WORKSPACE = "workspace"
-WORKSPACE_ACTIONS = {
-    "Spatial": "Open Spatial View",
-    "Arrange": "Preview arrangement",
-    "Annotate": "Start annotation",
-    "Keyboard": "Open keyboard for selection",
-}
+ANNOTATION = "annotation"
 STEP_TYPES = {
     SYSTEM: ("Built-in action", "keyboard"),
-    WORKSPACE: ("Workspace", "windows"),
+    ANNOTATION: ("Annotate desktop", None),
     HOTKEY: ("Press shortcut", "keyboard"),
     APP: ("Open app", "open_apps"),
     URL: ("Open website", "websites"),
@@ -96,12 +90,8 @@ def parse_chord(text: str) -> list[str]:
 def validate_step(step: Step) -> str | None:
     """A message describing what is wrong with the step, or None if it is usable."""
     value = step.value.strip()
-    if step.type == WORKSPACE:
-        return (
-            None
-            if value in WORKSPACE_ACTIONS or value.startswith("profile:") and len(value) == 40
-            else "Choose a workspace."
-        )
+    if step.type == ANNOTATION:
+        return None if value == "toggle" else "Invalid tool"
     if step.type == SYSTEM:
         return None if value in SYSTEM_ACTIONS else "Choose a built-in action."
     if step.type == HOTKEY:
@@ -129,8 +119,8 @@ def validate_step(step: Step) -> str | None:
 
 
 def describe_step(step: Step) -> str:
-    if step.type == WORKSPACE:
-        return WORKSPACE_ACTIONS.get(step.value, "Restore workspace")
+    if step.type == ANNOTATION:
+        return "Annotate desktop"
     if step.type == SYSTEM:
         return SYSTEM_ACTIONS.get(step.value, step.value)
     if step.type == HOTKEY:
@@ -184,8 +174,8 @@ class StepRunner:
     def run(self, steps: list[Step], *, background=False) -> str | None:
         """Start the steps. Returns why they were refused, or None if they started."""
         # All or nothing: half a sequence could leave things in a surprising state.
-        if any(s.type == WORKSPACE for s in steps[:-1]):
-            return "Put workspace changes last."
+        if any(s.type == ANNOTATION for s in steps[:-1]):
+            return "Put annotation last."
         missing = sorted(p for p in required_permissions(steps) if not self.is_allowed(p))
         if missing:
             return "needs permission: " + ", ".join(missing)
@@ -229,11 +219,9 @@ class StepRunner:
         self.status = "Cancelled" if self._cancel.is_set() else "Completed"
 
     def _run_step(self, step: Step) -> None:
-        if step.type == WORKSPACE:
-            if validate_step(step) or not self.is_allowed("windows"):
-                raise ValueError("Invalid workspace action")
-            if hasattr(self.os, "workspace_command"):
-                self.os.workspace_command(step.value)
+        if step.type == ANNOTATION:
+            if hasattr(self.os, "annotate"):
+                self.os.annotate()
         elif step.type == SYSTEM:
             self.os.trigger(step.value)
         elif step.type == HOTKEY:

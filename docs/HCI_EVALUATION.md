@@ -1,10 +1,8 @@
 # SMKGestura — HCI design and evaluation
 
-## Spatial View evaluation tasks
+## Annotation tasks
 
-Use a disposable editor and a sample PDF. Compare mouse and gesture input in counterbalanced order after one practice round. Test both themes, small windows and different monitor scales. Ask participants to select an app, place two apps and undo, restore a profile, mark a paragraph and erase it, then type a short non-sensitive phrase. Switch foreground apps mid-entry and interrupt a drag. Record success, time, corrections, wrong-target actions, accidental activations, recovery and discomfort. Offer breaks and keyboard alternatives. Obtain consent before collecting results. No new participant scores are claimed.
-
-The large viewport supports direct manipulation. Selected outlines, camera labels, draft and paused text communicate state. Icons and menu names support recognition. Large keys and adjustable reach target pointing difficulty (Fitts). One spatial tab with contextual menus limits simultaneous choices (Hick). Proximity groups window actions with the selection (Gestalt). Preview, explicit Apply, confirmation, undo, permission checks and focus-loss blocking support error recovery. Test whether these choices actually help users, including people unable to sustain a pinch or show two hands.
+Ask a participant to toggle annotation over a sample document, mark a paragraph, undo an erasure, navigate using Pointer, and save editable ink. Test a held activation pose, loss during a stroke and emergency pause. Record unintended actions, completion, corrections and discomfort with permission. Compare mouse and gesture use across button sizes and themes. Selected icons, tooltips, exposed Undo and grouped options are design choices awaiting participant evaluation.
 
 **Product:** SMKGestura
 

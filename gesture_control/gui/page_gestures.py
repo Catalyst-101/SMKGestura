@@ -4,18 +4,17 @@ from __future__ import annotations
 
 from PySide6.QtCore import Qt
 from PySide6.QtWidgets import (
-    QMenu,
     QButtonGroup,
     QDialog,
     QHBoxLayout,
     QLineEdit,
+    QMenu,
     QPushButton,
     QVBoxLayout,
     QWidget,
 )
 
 from gesture_control.custom_gestures import READY_POSES
-from gesture_control.gui import icons, theme
 from gesture_control.gui import widgets as ui
 from gesture_control.gui.editors import GestureEditor, missing_permissions
 from gesture_control.gui.illustrations import (
@@ -188,10 +187,31 @@ class GesturesPage(Page):
         clear_layout(self.rows)
         profile = self.state.profile
         shown_any = False
+        from ..annotation import available
+        from .annotation_settings import instructions, preferences
+
+        pose = profile.annotation.pose
+        how = instructions(profile)
+        if self._category in ("all", "cursor", "library") and self._matches(
+            "Desktop annotation", how, "ink draw toggle " + (READY_POSES[pose].name if pose else "")
+        ):
+            row, line = self._row_frame()
+            if available(profile, pose):
+                line.addWidget(PoseStill(pose, side=72))
+            text = QVBoxLayout()
+            text.addWidget(label("Desktop annotation", "rowTitle"))
+            if available(profile, pose):
+                text.addWidget(label(READY_POSES[pose].name, "muted"))
+            text.addWidget(label(how, "muted", wrap=True))
+            line.addLayout(text, 1)
+            line.addWidget(button("Configure", lambda: preferences(self, self.state)))
+            self.rows.addWidget(row)
+            shown_any = True
 
         if self._category in ("all", "cursor"):
             cursor_keys = [
-                k for k in _LAPTOP_GESTURES
+                k
+                for k in _LAPTOP_GESTURES
                 if self._matches(BUILTINS[k].name, BUILTINS[k].how, gesture_summary(self.state, k))
             ]
             if cursor_keys:
@@ -209,7 +229,8 @@ class GesturesPage(Page):
 
         if self._category in ("all", "media"):
             media_keys = [
-                k for k in BUILTINS
+                k
+                for k in BUILTINS
                 if k not in _LAPTOP_GESTURES
                 and self._matches(BUILTINS[k].name, BUILTINS[k].how, gesture_summary(self.state, k))
             ]
@@ -222,7 +243,8 @@ class GesturesPage(Page):
 
         if self._category in ("all", "custom"):
             custom_matches = [
-                g for g in profile.custom
+                g
+                for g in profile.custom
                 if self._matches(
                     g.name,
                     READY_POSES[g.pose_id].how if g.pose_id in READY_POSES else "Custom recorded pose",
@@ -251,8 +273,10 @@ class GesturesPage(Page):
 
         if self._category in ("all", "library"):
             available = [
-                key for key in READY_POSES
+                key
+                for key in READY_POSES
                 if profile.pose_taken_by(key) is None
+                and key != pose
                 and self._matches(READY_POSES[key].name, READY_POSES[key].how, "ready pose")
             ]
             show_own = self._matches("Any other hand shape", "Record your own by showing it to the camera", "custom")
@@ -443,7 +467,9 @@ class GesturesPage(Page):
         )
         details.hide()
         row.layout().addWidget(details)
-        layout.addWidget(button("Details", lambda: details.setVisible(not details.isVisible()), icon_name="chevron_right"))
+        layout.addWidget(
+            button("Details", lambda: details.setVisible(not details.isVisible()), icon_name="chevron_right")
+        )
         return row
 
     def _missing(self, gesture_id: str, binding) -> list[str]:

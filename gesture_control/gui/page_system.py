@@ -41,7 +41,7 @@ from gesture_control.gui.widgets import (
 from gesture_control.profile import BUILTINS, PERMISSIONS, default_bindings
 
 _PERMISSION_CATEGORIES = (
-    ("Mouse & Cursor Control", ("mouse", "windows")),
+    ("Mouse & Cursor Control", ("mouse",)),
     ("Keyboard & Text Input", ("keyboard", "typing")),
     ("Camera & Media", ("camera", "volume")),
     ("Application Launching & Web", ("open_apps", "websites")),
@@ -187,6 +187,11 @@ class SettingsPage(Page):
         self.controller = controller
         general = state.profile.general
 
+        from .annotation_settings import preferences
+
+        self.body.addWidget(label("Annotation", "section"))
+        self.annotation_button = button("Configure annotation…", lambda: preferences(self, state))
+        self.body.addWidget(self.annotation_button)
         # 1. Appearance
         self.body.addWidget(label("Appearance", "section"))
         appearance = card()

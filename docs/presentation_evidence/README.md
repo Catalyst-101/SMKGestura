@@ -1,6 +1,6 @@
 ﻿# Evidence index
 
-These images predate Spatial View. The current desktop groups the wheel and Macro Studio under Automation. See [Spatial View](../SPATIAL_WORKSPACE.md) for current controls.
+The annotation_light.png and annotation_dark.png images show only the current toolbar widgets. Older images predate the grouped Automation navigation. For current instructions see [Desktop annotation](../ANNOTATION.md).
 
 All 30 PNGs come from the actual Qt widgets, in paired light_ and dark_ versions. Run `scripts/visual_review.py --evidence` on Windows to refresh. The camera is off.
 
