@@ -83,7 +83,11 @@ def safe_step(s):
 
 
 def valid_steps(steps):
-    return 1 <= len(steps) <= 32 and all(safe_step(s) for s in steps)
+    return (
+        1 <= len(steps) <= 32
+        and all(safe_step(s) for s in steps)
+        and not any(s.type == "annotation" for s in steps[:-1])
+    )
 
 
 def valid_macro(m):
@@ -103,10 +107,16 @@ def valid_macro(m):
 
 
 def load_tools(data):
+    def migrate(steps):
+        return [
+            Step("annotation", "toggle") if s.get("type") == "workspace" and s.get("value") == "Annotate" else Step(**s)
+            for s in steps
+        ]
+
     macros = []
     for raw in data.get("macros", []) if isinstance(data.get("macros"), list) else []:
         try:
-            m = Macro(**{**raw, "steps": [Step(**s) for s in raw["steps"]]})
+            m = Macro(**{**raw, "steps": migrate(raw["steps"])})
             if valid_macro(m) and all(
                 x.id != m.id and x.name.casefold() != m.name.casefold() and (x.trigger, x.scope) != (m.trigger, m.scope)
                 for x in macros
@@ -116,7 +126,7 @@ def load_tools(data):
             continue
     try:
         d = data["wheel"]
-        slots = [Segment(**{**v, "steps": [Step(**s) for s in v["steps"]]}) for v in d["slots"]]
+        slots = [Segment(**{**v, "steps": migrate(v["steps"])}) for v in d["slots"]]
         w = Wheel(**{**d, "slots": slots})
         if (
             type(w.enabled) is bool

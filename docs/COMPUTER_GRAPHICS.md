@@ -1,10 +1,8 @@
 ﻿# Rendering a tracked hand
 
-## Window scene and ink
+## Desktop ink
 
-The new overview uses CPU-side NumPy transforms and QPainter software rendering. Each real window gets a rectangle in local space. Scale, yaw and translation place it in the scene. The camera applies pitch, yaw and a translation of −9 on z. A perspective divide scales x and inverted y by 1.45 × zoom × the smaller viewport dimension divided by depth. QTransform maps a reference rectangle onto the projected quadrilateral. Average depth determines paint order and reverse-order point-in-polygon tests pick the visible panel. Crossing panels can expose the limits of this approximation. Layout interpolation moves 23% toward the goal per timer tick. DWM supplies a separate native preview on request.
-
-Arrange maps physical monitor work rectangles to a fitted Qt canvas with a uniform scale. Pointer movement maps back to monitor pixels. Two-hand size changes use an aspect-corrected wrist distance ratio. Annotation uses monitor-local Qt coordinates and quadratic midpoint interpolation, arrowhead vectors, shape and text paths, image-bound clipping, antialiasing, source-over alpha and a clear composition mode for erasing. Undo retains up to 60 prior stroke lists. The laser is painted separately and omitted from exported ink. Editable files normalize points by display size.
+See [annotation graphics and file format](ANNOTATION.md#engineering-notes) for the editable vector layer, path stroking, geometric hit testing, inverse erasure masks, affine transforms, alpha composition and high-DPI display mapping. The 3D landmark inspector below remains independent.
 
 `HandData.world` holds 21 filtered XYZ coordinates in metres around the detected hand. These are model estimates, separate from normalized image coordinates. Use Workspace → 3D hand or Split view. Drag or use arrows to orbit, Q/E to roll, wheel or +/− to zoom, R or Reset for the front. Front, Side and Top set fixed orientations. View toggles axes, grid, tips, numbering and perspective. Choose joints, bones or both.
 

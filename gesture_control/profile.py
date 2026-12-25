@@ -13,9 +13,11 @@ from pathlib import Path
 from config import ROOT, ActionConfig
 from gesture_control.steps import APP, SYSTEM, URL, Step
 
+from .annotation import POSES, Options, available, options
 from .interaction import Macro, Wheel, load_tools
 
 log = logging.getLogger(__name__)
+
 
 PROFILE_PATH = ROOT / "user_data" / "settings.json"
 
@@ -33,16 +35,13 @@ class PermissionInfo:
 # Anything a ready-to-use gesture needs starts on. The rest start off and are offered the
 # first time a step needs them.
 PERMISSIONS = {
-    "windows": PermissionInfo(
-        "Window management", "Activate, arrange and manage selected windows. Closing requires confirmation.", False
-    ),
     "camera": PermissionInfo("Camera", "See your hand through the webcam. Frames are never saved.", True),
     "keyboard": PermissionInfo("Keyboard shortcuts", "Press media keys and shortcuts.", True),
     "mouse": PermissionInfo("Mouse control", "Move the cursor and click in air mouse mode.", True),
     "volume": PermissionInfo("System volume", "Change the volume with the pinch gesture.", True),
     "open_apps": PermissionInfo("Open apps", "Launch the apps that your gestures are set to open.", True),
     "websites": PermissionInfo("Open websites", "Open the web addresses that your gestures are set to open.", True),
-    "typing": PermissionInfo("Type text", "Type configured text and send virtual keyboard input.", False),
+    "typing": PermissionInfo("Type text", "Type text that you write in a step.", False),
     "startup": PermissionInfo("Start with Windows", "Open this app when you sign in.", False),
 }
 
@@ -152,6 +151,7 @@ def default_bindings(actions: ActionConfig | None = None) -> dict[str, Binding]:
 
 @dataclass
 class Profile:
+    annotation: Options = field(default_factory=Options)
     permissions: dict[str, bool] = field(
         default_factory=lambda: {key: info.default for key, info in PERMISSIONS.items()}
     )
@@ -245,11 +245,16 @@ def new_custom_id() -> str:
 
 
 def _steps_from(data: list) -> list[Step]:
-    return [Step(str(s["type"]), str(s.get("value", ""))) for s in data]
+    return [
+        Step("annotation", "toggle") if s["type"] == "workspace" else Step(str(s["type"]), str(s.get("value", "")))
+        for s in data
+        if s["type"] != "workspace" or s.get("value") == "Annotate"
+    ]
 
 
 def profile_from_dict(data: dict) -> Profile:
     profile = Profile()
+    profile.annotation = options(data.get("annotation"))
     for key, value in data.get("permissions", {}).items():
         if key in PERMISSIONS:
             profile.permissions[key] = bool(value)
@@ -296,6 +301,12 @@ def profile_from_dict(data: dict) -> Profile:
     if general_data.get("theme") not in ("light", "dark"):
         general_data["theme"] = "light"
     profile.wheel, profile.macros = load_tools(data)
+    if not available(profile, profile.annotation.pose) and profile.annotation.pose:
+        profile.annotation.pose = next((k for k in POSES if available(profile, k)), "")
+    if profile.annotation.shortcut == profile.wheel.shortcut:
+        profile.annotation.shortcut = next(
+            key for key in ("<ctrl>+<alt>+a", "<ctrl>+<shift>+i") if key != profile.wheel.shortcut
+        )
     profile.general = GeneralSettings(**general_data)
     return profile
 

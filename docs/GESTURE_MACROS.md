@@ -1,6 +1,6 @@
 ﻿# Macro Studio
 
-Open **Automation → Macro Studio**. A final Workspace step may open a dedicated mode or restore a saved profile after confirmation. Configure the profile's layout to apply a named arrangement. Applications and permission rules remain in force. A successful profile restore can separately offer an enabled, unscoped follow-up macro. Workspace steps are excluded from follow-ups to prevent recursion. See [Spatial View](SPATIAL_WORKSPACE.md).
+Open **Automation → Macro Studio**. The optional **Annotate desktop** step goes last and only opens the overlay in live desktop operation. See [annotation controls](ANNOTATION.md).
 
 Choose **Create macro**. Set a unique name, optional description and lower-case executable name for scope, or leave scope blank. Append 1–12 poses in order. Remove last to revise the trigger. Use the step editor to add, move or remove up to 32 actions. **Cancel** discards the copy. Duplicate requires a distinct name and trigger or scope. Disable in Edit to free the first pose.
 

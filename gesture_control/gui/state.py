@@ -41,29 +41,9 @@ class AppState(QObject):
         self.changed.emit()
 
 
-LOCAL_MODES = ("Spatial", "Arrange", "Annotate", "Keyboard")
-
-
 class EngineController(QObject):
-    workspace = ""
-
-    def enter(self, workspace):
-        if self.workspace != workspace:
-            self.workspace = workspace
-            self.stop()
-
-    @property
-    def mode(self):
-        if self.status != self.RUNNING:
-            return self.status
-        if getattr(getattr(self.engine, "mapper", None), "paused", False):
-            return "Paused"
-        return self.purpose or ("Practice" if self.practice else "Desktop")
-
     STOPPED, STARTING, RUNNING, STOPPING = "stopped", "starting", "running", "stopping"
 
-    workspace_requested = Signal(str, object)
-    local_key = Signal(str)
     state_changed = Signal(str)
     failed = Signal(str)
     frame_ready = Signal(object)
@@ -73,6 +53,9 @@ class EngineController(QObject):
 
     def __init__(self, state: AppState) -> None:
         super().__init__()
+        from ..annotation import Input
+
+        self.ink = Input()
         self.state = state
         self.status = self.STOPPED
         self.engine = None
@@ -100,8 +83,8 @@ class EngineController(QObject):
         if not self.state.profile.permissions.get("camera"):
             self.failed.emit("The Camera permission is off. Add it on the Permissions page to start.")
             return
-        if self.workspace and purpose != self.workspace or purpose in LOCAL_MODES and self.workspace != purpose:
-            return
+        if practice or silent or purpose:
+            self.ink.set(False)
         self.purpose = purpose
         self.practice = practice or silent or bool(purpose)
         self.silent = silent
@@ -153,9 +136,7 @@ class EngineController(QObject):
             ):
                 self.engine.router.cancel()
             self.engine.set_profile(copy.deepcopy(self.state.profile))
-            self.engine.preview_enabled = (
-                self.state.profile.general.show_preview or self.silent or self.purpose in LOCAL_MODES
-            )
+            self.engine.preview_enabled = self.state.profile.general.show_preview or self.silent
 
     def _make_engine(self, profile: Profile):
         # Imported here because MediaPipe takes seconds to load, and the window shouldn't wait.
@@ -164,21 +145,22 @@ class EngineController(QObject):
 
         cfg = load_config(self.state.calibration_path)
         cfg.capture.camera_index = profile.general.camera_index
-        if self.purpose in LOCAL_MODES:
-            cfg.detection.num_hands = 2 if self.purpose in ("Spatial", "Arrange") else 1
         os_ctl = DryRunController() if self.practice else SystemController()
-        if not self.practice:
-            session = self._stop
-            os_ctl.workspace_command = lambda cmd: self.workspace_requested.emit(cmd, session)
         engine = GestureEngine(cfg, os_ctl, profile)
-        if self.purpose in LOCAL_MODES:
-            engine.local_mode = self.purpose
+        if not self.practice:
+            engine.ink = self.ink
+            stop = self._stop
 
+            def annotate():
+                if not stop.is_set() and not engine.mapper.paused and not engine.toggle_pause.is_set():
+                    self.ink.set(True)
+
+            os_ctl.annotate = annotate
         engine.tools.wheel_only = self.purpose == "wheel"
         if self.purpose.startswith("test:"):
             engine.tools.test = self.purpose[5:]
-        engine.preview_enabled = profile.general.show_preview or self.silent or self.purpose in LOCAL_MODES
-        engine.compact_preview = self.compact_preview or self.purpose in LOCAL_MODES
+        engine.preview_enabled = profile.general.show_preview or self.silent
+        engine.compact_preview = self.compact_preview
         return engine
 
     def _run(self, stop: threading.Event) -> None:
@@ -198,20 +180,7 @@ class EngineController(QObject):
             if not self.silent:
                 combo = self.engine.cfg.actions.pause_hotkey or _PAUSE_HOTKEY_FALLBACK
                 hotkey = start_pause_hotkey(combo, self.engine.toggle_pause, self.engine.router.cancel)
-            if self.purpose in LOCAL_MODES:
-                try:
-                    from pynput.keyboard import GlobalHotKeys
-
-                    extra = GlobalHotKeys(
-                        {
-                            "<esc>": lambda: self.local_key.emit("cancel"),
-                            "<ctrl>+<alt>+w": lambda: self.local_key.emit("wheel"),
-                        }
-                    )
-                    extra.start()
-                except Exception as exc:
-                    log.warning("Local shortcuts unavailable: %s", exc)
-            if not self.silent and self.purpose not in LOCAL_MODES:
+            if not self.silent:
                 try:
                     from pynput.keyboard import GlobalHotKeys
 
@@ -262,6 +231,7 @@ class EngineController(QObject):
             gc.collect()
             if com is not None:
                 com.CoUninitialize()
+        self.ink.set(False)
         self._set_status(self.STOPPED)
         if error:
             self.failed.emit(error)

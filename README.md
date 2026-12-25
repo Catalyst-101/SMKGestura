@@ -21,23 +21,17 @@ The main desktop interface uses Python and PySide6. It has a live Workspace, a s
 - **Tune recognition:** Calibrate pinch range, choose a camera device, and adjust supported timing and swipe settings.
 - **Stay in control:** Pause or resume with **Ctrl+Alt+G**, use explicit capability permissions, and optionally keep a compact preview pinned when the main window is minimized.
 
-## Spatial View for Windows
+## Draw over your desktop
 
-Run `SMKGestura.exe` with its matching `_internal`, assets and model folders, or use `.\.venv\Scripts\python.exe app.pyw` from a configured checkout. The executable alone is insufficient. Earlier release downloads and screenshots can show the previous navigation.
+**Workspace → Annotate** opens a transparent toolbar. **Ctrl+Alt+A** opens or closes it from another application. With normal tracking running, hold the pose shown in **Gesture Lab → Desktop annotation** for one second. The usual pose is index and little fingers up. A conflicting custom binding can make the app choose another free pose. Release before repeating the same hold to exit.
 
-| Goal | Where to start |
-| --- | --- |
-| Switch apps | Spatial View → choose a window → Activate. Drag a panel to position it in 3D. |
-| Organize windows | Arrange → drop windows into regions → Apply layout. Undo layout restores the previous batch where supported. |
-| Save a setup | Profiles → Capture → select apps → Save profile. Restore later. Local app-pair suggestions are opt-in. |
-| Mark up slides | Select the presentation → Window actions → Annotate this window. Done exits. |
-| Enter text | Select a destination → Tools → Keyboard for selected window. Refocus it if input pauses. |
+Point, pinch, draw and release. The pointer icon lets mouse clicks reach the application underneath. **Ctrl+Alt+G** interrupts gesture input. Save editable JSON or transparent PNG from the export icon. Unsaved ink stays in memory until you quit by default. See the [tool descriptions, controls and privacy notes](docs/ANNOTATION.md).
 
-Use the mouse first. Start hands enables pointing and pinch. A steady open palm opens local commands. Ctrl+Alt+G interrupts tracking. Window management requires separate permission. See [controls, privacy and limits](docs/SPATIAL_WORKSPACE.md), [test evidence](docs/TESTING.md), [contributions](docs/CONTRIBUTIONS.md) and the [Android handoff and repository map](docs/ANDROID_INTEGRATION_HANDOFF.md).
+![Desktop annotation toolbar and colors](docs/presentation_evidence/annotation_dark.png)
 
 ## Automation and desktop tools
 
-Open Automation for Command Wheel and Macro Studio. Gesture Lab contains the existing gesture library.
+Use Automation to reach Command Wheel and Macro Studio. Historical screenshots and older release downloads can show earlier navigation.
 
 - [Command Wheel](docs/COMMAND_WHEEL.md) starts disabled. Enable and save it, then select **Practice wheel**. From idle hold up index, middle and ring fingers or press **Ctrl+Alt+W** with the hand visible. Move your palm, then confirm with the volume pinch. Fist or Esc cancels.
 - [Macro Studio](docs/GESTURE_MACROS.md) links an ordered pose sequence to one or more steps. Try Peace then Fist in Dry run. The first pose reserves control. Disable the macro to restore the original mapping. Stop any current camera session before starting a new rehearsal.

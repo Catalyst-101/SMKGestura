@@ -484,6 +484,9 @@ class WheelPage(Page):
         w.shortcut = self.key.text().strip().lower()
         if not re.fullmatch(r"<ctrl>\+<(alt|shift)>\+[a-z]", w.shortcut) or w.shortcut == "<ctrl>+<alt>+g":
             return self.note.setText("Use <ctrl>+<alt>+w or <ctrl>+<shift>+letter. Ctrl+Alt+G is reserved.")
+        cfg = self.state.profile.annotation
+        if w.enabled and (w.pose == cfg.pose or w.shortcut == cfg.shortcut):
+            return self.note.setText("This pose or shortcut belongs to Annotation. Choose another.")
         if w.enabled and self.state.profile.gesture_using_pose(w.pose):
             return self.note.setText("This pose belongs to a gesture. Choose another.")
         w.confirm, w.cancel = self.ok.currentData(), self.exit.currentData()
