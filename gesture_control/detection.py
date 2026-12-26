@@ -43,6 +43,18 @@ class HandDetector:
         )
         self._landmarker = vision.HandLandmarker.create_from_options(options)
         self._last_ts_ms = -1
+        self.dual = cfg.num_hands == 2
+        self.mirror = True
+        self.dominant = "Right"
+        self.secondary = None
+        self.history = {}
+        self.pairs = {
+            k: (
+                OneEuroFilter(filters.landmark_min_cutoff, filters.landmark_beta, filters.d_cutoff),
+                OneEuroFilter(filters.landmark_min_cutoff, 5 * filters.landmark_beta, filters.d_cutoff),
+            )
+            for k in ("Left", "Right")
+        }
         self._image_filter = OneEuroFilter(filters.landmark_min_cutoff, filters.landmark_beta, filters.d_cutoff)
         # World points are in metres, so they span about 1/5 the range of image points,
         # and speeds scale the same way. beta is adjusted to keep the same behaviour.
@@ -55,6 +67,9 @@ class HandDetector:
 
         image = mp.Image(image_format=mp.ImageFormat.SRGB, data=rgb)
         result = self._landmarker.detect_for_video(image, ts_ms)
+        self.secondary = None
+        if self.dual:
+            return self.assign(result, timestamp, rgb.shape[1] / rgb.shape[0])
         if not result.hand_landmarks:
             return None
 
@@ -69,6 +84,41 @@ class HandDetector:
             handedness=category.category_name,
             score=category.score,
         )
+
+    def assign(self, result, t, aspect):
+        from itertools import permutations
+
+        hands = []
+        for points, world, labels in zip(result.hand_landmarks, result.hand_world_landmarks, result.handedness):
+            label = labels[0]
+            name = label.category_name
+            if not self.mirror:
+                name = "Right" if name == "Left" else "Left"
+            if label.score >= 0.55:
+                hands.append((_to_array(points), _to_array(world), name, label.score))
+
+        def cost(hand, role):
+            raw, _, name, score = hand
+            prev = self.history.get(role)
+            distance = min(0.6, np.linalg.norm(raw[0, :2] - prev[0])) if prev and t - prev[1] < 0.32 else 0.4
+            return distance + (0 if name == role else 0.44 * score)
+
+        roles = min(
+            permutations(("Left", "Right"), len(hands)), key=lambda roles: sum(cost(h, r) for h, r in zip(hands, roles))
+        )
+        primary = None
+        for role, (raw, world, _, score) in zip(roles, hands):
+            a, b = self.pairs[role]
+            if role not in self.history or t - self.history[role][1] > 0.32:
+                a.reset()
+                b.reset()
+            self.history[role] = (raw[0, :2], t)
+            data = HandData(a(raw, t), b(world, t), raw, aspect, role, score)
+            if role == self.dominant:
+                primary = data
+            else:
+                self.secondary = data
+        return primary
 
     def reset_filters(self) -> None:
         """Forget motion history, so a returning hand does not slide in from its old position."""

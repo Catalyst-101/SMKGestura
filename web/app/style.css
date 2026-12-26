@@ -1,0 +1,149 @@
+* {
+  box-sizing: border-box;
+}
+body {
+  margin: 0;
+  font:
+    16px "Segoe UI",
+    system-ui,
+    sans-serif;
+}
+main {
+  --bg: #f5f5f5;
+  --ink: #171717;
+  --muted: #515151;
+  --line: #ccc;
+  background: var(--bg);
+  color: var(--ink);
+  min-height: 100svh;
+  padding: 0 6vw;
+  display: flex;
+  flex-direction: column;
+}
+.night {
+  --bg: #171717;
+  --ink: white;
+  --muted: #ccc;
+  --line: #444;
+  color-scheme: dark;
+}
+header,
+footer,
+label {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  padding: 16px 0;
+  border-bottom: 1px solid var(--line);
+  font-weight: 650;
+}
+i {
+  background: url(/logo_light.png) center/contain no-repeat;
+  width: 34px;
+  height: 34px;
+  margin-right: 4px;
+}
+.night i {
+  background-image: url(/logo_dark.png);
+}
+span,
+p,
+footer,
+ol {
+  color: var(--muted);
+  font-weight: 400;
+}
+article {
+  width: min(100%, 460px);
+  margin: auto;
+  padding: 32px 0;
+}
+h1 {
+  font-size: clamp(34px, 8vw, 54px);
+  letter-spacing: -0.05em;
+  line-height: 1.02;
+  margin: 18px 0;
+}
+small,
+footer,
+strong {
+  font:
+    600 12px ui-monospace,
+    monospace;
+  letter-spacing: 0.05em;
+  text-transform: uppercase;
+}
+b {
+  display: inline-block;
+  background: var(--muted);
+  width: 10px;
+  height: 10px;
+  border-radius: 50%;
+  margin-right: 8px;
+}
+b.on {
+  background: #b8f34b;
+  outline: 1px solid #56682c;
+}
+strong {
+  font-size: 42px;
+}
+p,
+li {
+  line-height: 1.55;
+}
+ol {
+  padding-left: 20px;
+}
+li {
+  padding: 10px 0;
+}
+video {
+  width: 100%;
+  max-height: 38svh;
+  background: #111;
+  border-radius: 8px;
+}
+button,
+select {
+  font: inherit;
+  color: inherit;
+  background: transparent;
+  min-height: 48px;
+  padding: 10px;
+  border: 1px solid var(--line);
+  border-radius: 8px;
+  cursor: pointer;
+  margin-left: auto;
+}
+option {
+  background: var(--bg);
+}
+button {
+  margin-top: 12px;
+  width: 100%;
+  font-weight: 600;
+}
+header button {
+  margin-top: 0;
+  width: auto;
+  min-height: 44px;
+  font-size: 14px;
+}
+.action {
+  background: #b8f34b;
+  color: #171717;
+  border-color: transparent;
+}
+button:disabled {
+  opacity: 0.6;
+}
+:focus-visible {
+  outline: 3px solid var(--ink);
+  outline-offset: 3px;
+}
+footer {
+  border-top: 1px solid var(--line);
+  border-bottom: none;
+  font-size: 10px;
+}

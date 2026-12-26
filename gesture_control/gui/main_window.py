@@ -222,7 +222,9 @@ class MainWindow(QMainWindow):
         self.poll.timeout.connect(self.sync_tools)
         self.poll.start(40)
         from .annotation_controller import AnnotationController
+        from .features import Feedback
 
+        self.feedback = Feedback()
         self.annotation = AnnotationController(self, state, controller)
         self.last_tool = ""
         self.note_until = 0
@@ -231,6 +233,7 @@ class MainWindow(QMainWindow):
     def sync_tools(self):
         c = self.controller
         e = c.engine if c.status == c.RUNNING else None
+        self.feedback.sync(getattr(e, "controls", None))
         tools = getattr(e, "tools", None)
         hand = self.dashboard.spatial.hand
         sample = getattr(e, "latest", None)
@@ -305,6 +308,9 @@ class MainWindow(QMainWindow):
                 self.studio.status.setText(note)
         if not mode and not tools.locked and time.monotonic() > self.note_until:
             note = ""
+        if getattr(e, "controls", None) and e.profile.features.dual and not note and not mode:
+            self.status_text.setText(("Practice  /  " if c.practice else "") + e.controls.status)
+            return
         if not note and not mode:
             self.status_text.setText("Practice simulation" if c.practice else "Active control")
         if note or mode:
@@ -498,6 +504,7 @@ class MainWindow(QMainWindow):
                     QSystemTrayIcon.Information,
                 )
             return
+        self.feedback.close()
         self.annotation.shutdown()
         self.mini_view.unpin()
         self.poll.stop()

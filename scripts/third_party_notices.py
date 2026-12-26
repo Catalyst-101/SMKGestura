@@ -9,6 +9,9 @@ from pathlib import Path
 from packaging.requirements import Requirement
 
 RUNTIME_DISTRIBUTIONS = (
+    "aiortc",
+    "qrcode",
+    "pillow",
     "mediapipe",
     "pynput",
     "PySide6-Essentials",

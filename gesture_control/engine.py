@@ -68,6 +68,10 @@ class GestureEngine:
         self.latest = None
         self.ready = None
         self.mapper = ActionMapper(cfg, os_ctl, self.router)
+        from .controls import Controls
+
+        self.controls = Controls(self)
+        self.source = None
         self.recognizer = GestureRecognizer(cfg.recognizer)
         self.overlay = Overlay(cfg.ui, cfg.pointer, debug=debug)
         self.matcher = CustomMatcher([])
@@ -85,6 +89,7 @@ class GestureEngine:
         self._pending_profile = profile
 
     def _apply_profile(self, profile: Profile) -> None:
+        self.controls.reset()
         self.profile = profile
         self.router.profile = profile
         self.cfg.stability.hold_frames = profile.hold_frames()
@@ -114,7 +119,7 @@ class GestureEngine:
         reading = self.recognizer.recognize(hand.world, hand.raw_image, hand.aspect)
         sampler = self.sampler
         in_idle = self.mapper.mode is Mode.IDLE
-        if self.ink and not in_idle:
+        if (self.ink or self.profile.features.dual) and not in_idle:
             self.ready = ready_pose_of(
                 reading, hand.world, hand.raw_image, hand.aspect, self.cfg.recognizer.fist_thumb_max_ratio
             )
@@ -157,6 +162,8 @@ class GestureEngine:
         on_started: Callable[[], None] | None = None,
     ) -> RunSummary:
         """Runs until stop is set. on_frame gets the annotated picture, or None without preview."""
+        if self.profile.features.dual:
+            self.cfg.detection.num_hands = 2
         detector = HandDetector(self.cfg.detection, self.cfg.filters)
         camera: CameraStream | None = None
         frame_times: deque[float] = deque(maxlen=60)
@@ -169,7 +176,9 @@ class GestureEngine:
         filters_cleared = True
         fps = 0.0
         try:
-            camera = CameraStream(self.cfg.capture).start()
+            if self.profile.features.source == "Phone Camera" and not self.source:
+                raise RuntimeError("Connect a phone in Settings first.")
+            camera = (self.source or CameraStream(self.cfg.capture)).start()
             if on_started is not None:
                 on_started()
             while not stop.is_set():
@@ -193,6 +202,8 @@ class GestureEngine:
                     if self._paused_for_sampling:
                         self._paused_before_sampling = True
                 if frame is None:
+                    self.controls.reset()
+                    self.mapper.set_paused(self.mapper.paused, now)
                     if self.ink:
                         self.ink.route(self, None, None, now)
                     self.latest = None
@@ -213,6 +224,9 @@ class GestureEngine:
                 # On skipped frames the HUD simply keeps showing the previous result.
                 if frames % self.cfg.detection.detect_every_n == 0:
                     t0 = time.perf_counter()
+                    if self.profile.features.dual:
+                        detector.dominant = self.profile.features.dominant
+                        detector.mirror = self.profile.features.mirror if self.source else self.cfg.capture.mirror
                     hand = detector.detect(frame.rgb, frame.timestamp)
                     inference_ms.append((time.perf_counter() - t0) * 1000.0)
                     if hand is not None:
@@ -229,15 +243,22 @@ class GestureEngine:
                             self.recognizer.reset()
                             filters_cleared = True
                     tools = self.tools
+                    self.controls.secondary = getattr(detector, "secondary", None)
+                    if self.source and not self.source.live():
+                        raise RuntimeError("Phone stream interrupted. Reconnect in Settings.")
                     if stop.is_set():
                         break
                     if self.ink and self.ink.route(self, hand, reading, frame.timestamp):
+                        self.controls.reset()
                         consumed = True
                     elif self.mapper.paused or self.inhibit or self.toggle_pause.is_set() or self.sampler is not None:
+                        self.controls.reset()
                         if tools.active or tools.sequence.path or tools.open.is_set() or self.router.runner.busy:
                             tools.stop(now)
                         tools.request = None
                         consumed = self.toggle_pause.is_set()
+                    elif self.controls.route(reading, hand, frame.timestamp):
+                        consumed = True
                     elif self.mapper.mode is Mode.IDLE:
                         consumed = tools.update(reading, self.ready, frame.timestamp, hand.aspect if hand else 1)
                     else:
@@ -269,6 +290,8 @@ class GestureEngine:
                         self.overlay.draw_compact(frame.bgr, hand, status)
                     else:
                         self.overlay.draw(frame.bgr, hand, reading, status, HudStats(fps, latest_ms), now)
+                    if self.profile.features.dual:
+                        self.controls.draw(frame.bgr, hand)
                     image = frame.bgr
                 position = self._screen_position(reading, status)
                 on_frame(image, EngineStats(fps, latest_ms, hand is not None, status, position))
@@ -279,6 +302,7 @@ class GestureEngine:
             self.mapper.close(time.monotonic())
             if camera is not None:
                 camera.stop()
+            self.controls.assist.close()
             detector.close()
 
         final_fps = 0.0

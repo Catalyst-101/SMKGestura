@@ -1,13 +1,13 @@
-import cv2
-import mediapipe as mp
 import time
 
+import cv2
+import mediapipe as mp
+from mediapipe.tasks.python.core.base_options import BaseOptions
 from mediapipe.tasks.python.vision import (
     FaceLandmarker,
     FaceLandmarkerOptions,
     RunningMode,
 )
-from mediapipe.tasks.python.core.base_options import BaseOptions
 
 options = FaceLandmarkerOptions(
     base_options=BaseOptions(
