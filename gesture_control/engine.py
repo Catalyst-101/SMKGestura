@@ -90,6 +90,7 @@ class GestureEngine:
         self.cfg.stability.hold_frames = profile.hold_frames()
         self.cfg.swipe.min_distance = profile.general.swipe_distance
         active = [g for g in profile.custom if g.enabled]
+        # Gestures using a ready-made pose are looked up by id; recorded ones need the matcher.
         self.ready_gestures = {g.pose_id: g.id for g in active if g.pose_id}
         self.builtin_poses = {pose: key for key, pose in POSE_BUILTINS.items() if profile.bindings[key].enabled}
         self.matcher = CustomMatcher([(g.id, g.template, g.threshold) for g in active if not g.pose_id])
@@ -119,6 +120,7 @@ class GestureEngine:
             )
         if sampler is None and not in_idle:
             return reading
+        # Custom gestures may only claim a pose that no enabled built-in gesture is using.
         label_free = reading.gesture is Gesture.NONE or not self.profile.builtin_enabled(reading.gesture.value)
         if sampler is not None or label_free:
             features = pose_features(reading, hand.world, hand.raw_image, hand.aspect)
@@ -175,6 +177,7 @@ class GestureEngine:
                 now = time.monotonic()
                 if stop.is_set():
                     break
+                # Swap profiles here, between frames, so one frame never sees two sets of settings.
                 if self._pending_profile is not None:
                     pending, self._pending_profile = self._pending_profile, None
                     if self.tools.active or self.tools.sequence.path or self.tools.request:
@@ -186,6 +189,7 @@ class GestureEngine:
                         now, "Resumed" if self.mapper.paused and not self._paused_for_sampling else "Paused"
                     )
                     self.mapper.set_paused(self._paused_for_sampling or not self.mapper.paused, now)
+                    # A pause pressed during sampling takes effect once sampling ends.
                     if self._paused_for_sampling:
                         self._paused_before_sampling = True
                 if frame is None:
@@ -218,6 +222,7 @@ class GestureEngine:
                         reading = self._recognize(hand)
                     else:
                         reading = None
+                        # Tracking often drops for a frame or two, so keep the filters through short gaps.
                         grace = self.cfg.stability.hand_lost_grace_s
                         if not filters_cleared and frame.timestamp - last_hand_at > grace:
                             detector.reset_filters()
@@ -239,6 +244,7 @@ class GestureEngine:
                         tools.open.clear()
                         tools.request = None
                         consumed = False
+                    # The wheel or a macro used this pose, so it must not trigger a normal gesture too.
                     if consumed or self.inhibit or self.sampler is not None:
                         self.mapper.stabilizer.reset()
                         self.mapper.swipe.reset()

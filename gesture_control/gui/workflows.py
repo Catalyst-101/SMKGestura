@@ -79,6 +79,7 @@ class Workflow(QDialog):
     def __init__(self, parent, obj, macro=True):
         super().__init__(parent)
         self.profile = parent.state.profile
+        # Edit a copy, so that Cancel leaves the original untouched.
         self.obj = copy.deepcopy(obj)
         self.macro = macro
         self.setWindowTitle("Edit macro" if macro else "Wheel command")
@@ -183,6 +184,7 @@ class Workflow(QDialog):
             m.gap, m.total, m.cooldown = self.gap.value(), self.total.value(), self.cool.value()
             if not valid_macro(m):
                 return self.error.setText("Add a trigger and set total time at least as long as the gap.")
+            # Poses missing from the list were deleted or disabled after the macro was made.
             if any(self.choice.findData(k) < 0 for k in m.trigger):
                 return self.error.setText("Replace missing or disabled poses.")
             for other in self.profile.macros:
@@ -194,6 +196,7 @@ class Workflow(QDialog):
             if self.ref.currentIndex() < 0:
                 return self.error.setText("Choose a replacement for the missing macro.")
             m.title, m.icon, m.macro = name, self.icon.currentData(), self.ref.currentData()
+            # A linked macro supplies the steps, so the slot does not keep its own.
             if m.macro:
                 m.steps = []
         self.accept()
@@ -354,6 +357,7 @@ class Studio(Page):
             and m.enabled
             and confirm(self, "Run desktop actions?", describe_outcome(m.steps) + "\nExecuted steps cannot be undone.")
         ):
+            # The engine picks this up on its own thread and runs it from there.
             e.tools.request = m.id
 
     def cancel(self):
@@ -428,6 +432,7 @@ class WheelPage(Page):
             self.note.setText("A linked macro is missing or disabled. Edit its sector to reconnect.")
 
     def load(self, w):
+        # Changes stay in this draft until Save wheel is pressed.
         self.draft = copy.deepcopy(w)
         self.dial.wheel = self.draft
         self.on.setChecked(w.enabled)
@@ -472,6 +477,7 @@ class WheelPage(Page):
             self.pick(len(self.draft.slots) - 1)
 
     def remove(self):
+        # Profiles only load a wheel with four to eight slots.
         if len(self.draft.slots) <= 4:
             return self.note.setText("Keep at least four commands.")
         self.draft.slots.pop(self.dial.index)

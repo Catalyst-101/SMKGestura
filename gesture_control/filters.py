@@ -11,6 +11,7 @@ import numpy as np
 
 
 def _alpha(cutoff: np.ndarray | float, dt: float) -> np.ndarray | float:
+    # Standard low-pass smoothing factor: a higher cutoff follows the input more closely.
     tau = 1.0 / (2.0 * math.pi * cutoff)
     return 1.0 / (1.0 + tau / dt)
 
@@ -38,11 +39,14 @@ class OneEuroFilter:
             return x.copy()
 
         dt = t - self._t
+        # A repeated or out-of-order timestamp has no usable speed, so keep the last output.
         if dt <= 0.0:
             return self._x.copy()
 
+        # The speed is smoothed as well, otherwise jitter alone would raise the cutoff.
         dx = (x - self._x) / dt
         self._dx = self._dx + _alpha(self.d_cutoff, dt) * (dx - self._dx)
+        # Faster movement raises the cutoff: less smoothing, and so less lag.
         cutoff = self.min_cutoff + self.beta * np.abs(self._dx)
         self._x = self._x + _alpha(cutoff, dt) * (x - self._x)
         self._t = t

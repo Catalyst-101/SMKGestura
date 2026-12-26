@@ -6,6 +6,7 @@ from gesture_control.app_watch import ForegroundWatcher
 from gesture_control.profile import BUILTINS, PERMISSIONS, SCOPE_CONNECTED, Profile
 from gesture_control.steps import Step, StepRunner, describe_outcome
 
+# Continuous modes have no steps to check, so each one maps to the permission it needs.
 _MODE_PERMISSION = {"volume_mode": "volume", "pointer_mode": "mouse"}
 
 
@@ -37,6 +38,7 @@ class ProfileRouter:
         if self.watcher.is_own_window():
             return None
         current = self.watcher.current()
+        # An unknown front app does not block gestures.
         if current is None:
             return None
         exe = current[1]
@@ -56,6 +58,7 @@ class ProfileRouter:
     def steps_for(self, gesture_id: str) -> list[Step]:
         current = self.watcher.current()
         app = self.profile.find_app(current[1]) if current else None
+        # An override for the front app wins over the gesture's normal steps.
         if app is not None and gesture_id in app.overrides:
             return app.overrides[gesture_id]
         binding = self._binding(gesture_id)
