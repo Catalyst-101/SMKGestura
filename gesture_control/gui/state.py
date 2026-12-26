@@ -53,6 +53,9 @@ class EngineController(QObject):
 
     def __init__(self, state: AppState) -> None:
         super().__init__()
+        from ..phone import Phone
+
+        self.phone = Phone()
         from ..annotation import Input
 
         self.ink = Input()
@@ -113,6 +116,7 @@ class EngineController(QObject):
 
     def shutdown(self, timeout: float = 5.0) -> None:
         """Stop and wait, for when the whole app is exiting."""
+        self.phone.close()
         if self.engine and hasattr(self.engine, "router"):
             self.engine.router.cancel()
         self._stop.set()
@@ -124,6 +128,8 @@ class EngineController(QObject):
         self.state_changed.emit(status)
 
     def _push_profile(self) -> None:
+        if not self.state.profile.permissions.get("camera"):
+            self.phone.close()
         if self.is_active and not self.state.profile.permissions.get("camera"):
             self.stop()
             return
@@ -147,6 +153,12 @@ class EngineController(QObject):
         cfg.capture.camera_index = profile.general.camera_index
         os_ctl = DryRunController() if self.practice else SystemController()
         engine = GestureEngine(cfg, os_ctl, profile)
+        if hasattr(engine, "controls"):
+            engine.controls.practice = self.practice
+            engine.controls.skip = self.silent or self.purpose.startswith(("wheel", "test:"))
+            engine.controls.air.training = self.purpose == "air"
+            if profile.features.source == "Phone Camera":
+                engine.source = self.phone.source(cfg.capture, profile.features)
         if not self.practice:
             engine.ink = self.ink
             stop = self._stop
@@ -187,6 +199,8 @@ class EngineController(QObject):
                     tools = self.engine.tools
 
                     def escape():
+                        if getattr(self.engine, "controls", None):
+                            self.engine.controls.air.cancel = True
                         if (
                             tools.open.is_set()
                             or tools.request

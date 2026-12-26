@@ -189,8 +189,11 @@ class SettingsPage(Page):
 
         from .annotation_settings import preferences
 
-        self.body.addWidget(label("Annotation", "section"))
+        self.body.addWidget(label("Interaction tools", "section"))
         self.annotation_button = button("Configure annotation…", lambda: preferences(self, state))
+        from .features import sources, tools
+
+        self.body.addLayout(tools(self, state, controller))
         self.body.addWidget(self.annotation_button)
         # 1. Appearance
         self.body.addWidget(label("Appearance", "section"))
@@ -231,6 +234,7 @@ class SettingsPage(Page):
         self.camera.setValue(general.camera_index)
         self.camera.setToolTip("Select camera device index (applies on next tracking start).")
         self.camera.valueChanged.connect(lambda v: self._set("camera_index", v))
+        sources(self, state, controller, cam_form)
         cam_form.addRow("Camera device index", self.camera)
 
         self.show_preview = Toggle(general.show_preview, "Turning this off reduces CPU usage.")

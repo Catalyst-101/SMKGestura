@@ -11,7 +11,14 @@ from pathlib import Path
 
 
 def _check() -> None:
+    import aiortc  # noqa: F401
+    import av  # noqa: F401
     import comtypes  # noqa: F401
+    import comtypes.client
+    import qrcode
+
+    comtypes.client.GetModule("UIAutomationCore.dll")
+    qrcode.make("offline check")
     import cv2
     import numpy as np
     import pycaw.pycaw  # noqa: F401

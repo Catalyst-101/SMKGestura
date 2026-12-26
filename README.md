@@ -21,6 +21,58 @@ The main desktop interface uses Python and PySide6. It has a live Workspace, a s
 - **Tune recognition:** Calibrate pinch range, choose a camera device, and adjust supported timing and swipe settings.
 - **Stay in control:** Pause or resume with **Ctrl+Alt+G**, use explicit capability permissions, and optionally keep a compact preview pinned when the main window is minimized.
 
+## Try the new controls
+
+Stop tracking before configuring a mode. All three are optional in **Settings → Interaction tools**. Start with **Practice** enabled in Workspace. **Ctrl+Alt+G** pauses gesture actions. Use **Stop tracking** to end a session.
+
+### Air Commands
+
+1. Enable **Air Commands** and save. Hold an open palm in the upper-left third of the preview for just over half a second. You can change corners.
+2. When the lime indicator appears, point with your index finger and draw one continuous stroke. Move far enough to make the shape clear.
+3. Show an open palm to finish, or select Peace as confirmation in settings. A fist or Esc cancels. Relax after each command.
+4. For a custom command choose **New command → Test / Record**. Repeat the above steps. Check the preview, choose **Add trace** and repeat for variations. Give it a name and choose an app, shortcut or action. Choose **Done**, then **Save**. The test never runs the assigned action. Use **Edit / Test** to change or disable a mapping.
+
+| Stroke | Default result |
+| --- | --- |
+| Clockwise / anticlockwise circle | Refresh / undo |
+| Z, starting top left | Minimize with the English Windows system menu |
+| S, starting top right | Open screen capture |
+| V | Clipboard history |
+| Left / right line | Previous / next desktop |
+| Up / down arrow | Maximize / restore or minimize |
+| X | Escape |
+| Triangle | Open desktop annotation |
+
+For arrows, draw the shaft to the tip, go to the left wing, return to the tip and draw the right wing. For X, draw from top left to bottom right, backtrack to the center, then go to top right and finish at bottom left. Draw a triangle clockwise from the top. Select any entry and open **Edit / Test** to see the path.
+
+### Smart Cursor
+
+Enable it, point to enter pointer mode, then approach a small Windows button. Slow movements get finer control. The outline marks the proposed target. Bubble mode snaps to the nearest eligible target within a limited range. You still pinch to click. Dragging suspends attraction. Enter executable names separated by commas to exclude apps. Programs with inaccessible controls may have no assistance.
+
+### Two-Hand Mode
+
+Choose the pointer hand. Point to move, pinch to click or hold and move to drag. In pointer mode raise the little finger alone for right click. Keep the primary hand in view. The second hand uses a different landmark color. Hold a secondary pose for about a third of a second.
+
+| Other hand | Default behavior |
+| --- | --- |
+| Open palm / fist | Fine movement / freeze |
+| Two raised fingers moving vertically | Scroll |
+| Thumb up / down | Volume up / down |
+| Thumb and little finger | Arm Air Commands if enabled |
+| Index and little finger | Hold while pinching with primary for alternate action, initially Copy |
+
+Remap these controls in Two-Hand Mode. Optional zoom requires both open palms held still first, then moving apart or closer. The shortcuts depend on the foreground app. Losing the secondary hand restores primary operation. Losing the pointer hand stops interaction. Annotation has priority over drawing commands and pointer assistance.
+
+### Use a phone instead of a webcam
+
+1. Connect the devices to the same private Wi-Fi and allow Camera under Permissions.
+2. Choose **Settings → Camera source → Phone Camera → Connect Phone → Generate QR code**.
+3. Scan the code with your phone. Confirm that the six digits match before approving on the computer.
+4. Choose a camera and quality, allow the preview and tap **Start streaming**. Keep the tab visible. Once the computer reports live video, choose **Done** and start tracking in Workspace.
+5. Use **Disconnect** on either device or stop tracking. Pair again for a new session. Switch back to Built-in Webcam or External Webcam explicitly. Local device indices default to 0 and 1 when selected and can be adjusted.
+
+Only approve a trusted camera. Video can cause desktop actions. A phone interruption suspends control, with no webcam fallback. See [Connect setup, privacy and network limits](web/README.md) and the [engineering and evaluation notes](docs/interaction-upgrade.md).
+
 ## Draw over your desktop
 
 **Workspace → Annotate** opens a transparent toolbar. **Ctrl+Alt+A** opens or closes it from another application. With normal tracking running, hold the pose shown in **Gesture Lab → Desktop annotation** for one second. The usual pose is index and little fingers up. A conflicting custom binding can make the app choose another free pose. Release before repeating the same hold to exit.
@@ -79,7 +131,7 @@ Light Mode is the default. The theme switch in the header applies immediately, a
 
 - A webcam and permission for desktop applications to use it.
 - Python and `pip` available through the Windows `py` launcher. The current development environment uses Python 3.14; dependencies are pinned in [requirements.txt](requirements.txt).
-- Internet access **once** to download the MediaPipe hand landmark model. Tracking itself runs locally.
+- Internet access for the initial MediaPipe model download and for optional Connect pairing. Recognition runs on the desktop.
 
 Open PowerShell in the `HandGestureSoftware` directory, then run:
 

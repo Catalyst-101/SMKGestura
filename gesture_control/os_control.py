@@ -230,6 +230,7 @@ class SystemController:
 
         self._keyboard = KeyboardController()
         self._mouse = MouseController()
+        self._right_button = Button.right
         self._left_button = Button.left
         self._button_down = False
         self._shortcuts = _SHORTCUTS[_platform_key()]
@@ -275,6 +276,12 @@ class SystemController:
 
     def move_cursor(self, x: int, y: int) -> None:
         self._mouse.position = (x, y)
+
+    def secondary_click(self):
+        self._mouse.click(self._right_button)
+
+    def scroll(self, dy):
+        self._mouse.scroll(0, dy)
 
     def mouse_down(self) -> None:
         if not self._button_down:

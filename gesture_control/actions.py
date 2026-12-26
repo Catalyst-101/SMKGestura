@@ -60,9 +60,7 @@ class MapperStatus:
     flash_at: float = 0.0
 
 
-def screen_fraction(
-    region: tuple[float, float, float, float], tip: tuple[float, float]
-) -> np.ndarray:
+def screen_fraction(region: tuple[float, float, float, float], tip: tuple[float, float]) -> np.ndarray:
     """Where a fingertip in the camera picture lands on the screen, from 0 to 1 on each axis."""
     x0, y0, x1, y1 = region
     return np.clip(np.array([(tip[0] - x0) / (x1 - x0), (tip[1] - y0) / (y1 - y0)]), 0.0, 1.0)
@@ -100,10 +98,7 @@ class VolumeSession:
 
         if not self.engaged:
             close = abs(mapped - self.level) <= self.cfg.pickup_tolerance
-            crossed = (
-                self._prev_mapped is not None
-                and (self._prev_mapped - self.level) * (mapped - self.level) <= 0
-            )
+            crossed = self._prev_mapped is not None and (self._prev_mapped - self.level) * (mapped - self.level) <= 0
             self._prev_mapped = mapped
             if not (close or crossed):
                 return
@@ -136,9 +131,7 @@ class CursorController:
         self.cfg = cfg.pointer
         self.pinch_off_ratio = cfg.recognizer.pinch_off_ratio
         self.os = os_ctl
-        self._filter = OneEuroFilter(
-            cfg.filters.cursor_min_cutoff, cfg.filters.cursor_beta, cfg.filters.d_cutoff
-        )
+        self._filter = OneEuroFilter(cfg.filters.cursor_min_cutoff, cfg.filters.cursor_beta, cfg.filters.d_cutoff)
         self._pos: np.ndarray | None = None
         self._last_sent: np.ndarray | None = None
         self._press_pos: np.ndarray | None = None
@@ -148,15 +141,31 @@ class CursorController:
         # Entering pointer mode mid-pinch must not count as a click.
         self._armed = False
         self.button_down = False
+        self.assist = None
+        self.origin = np.zeros(2)
+        self.extent = None
         self.clicks_enabled = True
 
     def update(self, reading: GestureReading, t: float) -> bool:
         """Returns True on the frame a click starts."""
         width, height = self.os.screen_size
         norm = screen_fraction(self.cfg.active_region, reading.index_tip)
-        self._pos = self._filter(norm, t) * np.array([width - 1, height - 1])
+        if self.assist and self.assist.virtual:
+            x, y, width, height = self.assist.virtual
+            self.origin = np.array([x, y])
+        else:
+            self.origin = np.zeros(2)
+        self.extent = np.array([width - 1, height - 1])
+        self._pos = self.origin + self._filter(norm, t) * self.extent
+        raw = self._pos.copy()
+        if self.assist:
+            self._pos = self.assist.apply(raw, t, self.button_down)
+        if self.button_down:
+            self._pos = raw + self._drag_offset
 
         clicked = self._update_button(reading, t)
+        if clicked:
+            self._drag_offset = self._pos - raw
         if not self._cursor_frozen(reading, t):
             self._move()
         return clicked
@@ -198,10 +207,7 @@ class CursorController:
         return reading.pinch_ratio < self.pinch_off_ratio * self.cfg.freeze_ratio_margin
 
     def _move(self) -> None:
-        if (
-            self._last_sent is not None
-            and np.linalg.norm(self._pos - self._last_sent) < self.cfg.deadzone_px
-        ):
+        if self._last_sent is not None and np.linalg.norm(self._pos - self._last_sent) < self.cfg.deadzone_px:
             return
         self.os.move_cursor(int(self._pos[0]), int(self._pos[1]))
         self._last_sent = self._pos.copy()
@@ -212,7 +218,7 @@ class CursorController:
         if self._last_sent is None:
             return None
         width, height = self.os.screen_size
-        return float(self._last_sent[0]) / (width - 1), float(self._last_sent[1]) / (height - 1)
+        return tuple((self._last_sent - self.origin) / self.extent)
 
     def release(self) -> None:
         if self.button_down:
@@ -224,9 +230,7 @@ class ActionMapper:
     def __init__(self, cfg: AppConfig, os_ctl: OSController, router: ProfileRouter | None = None) -> None:
         self.cfg = cfg
         self.os = os_ctl
-        self.router = router or ProfileRouter(
-            Profile(bindings=default_bindings(cfg.actions)), os_ctl
-        )
+        self.router = router or ProfileRouter(Profile(bindings=default_bindings(cfg.actions)), os_ctl)
         self.fired_count = 0
         self.stabilizer = GestureStabilizer(cfg.stability)
         self.swipe = SwipeDetector(cfg.swipe)
@@ -338,6 +342,7 @@ class ActionMapper:
         if stable in _POINTER_EXITS:
             self._leave_mode(t)
             return
+        self._cursor.assist = getattr(self, "assist", None)
         self._cursor.clicks_enabled = self.router.is_enabled("click")
         if self._cursor.update(reading, t):
             self._notify("CLICK", t)

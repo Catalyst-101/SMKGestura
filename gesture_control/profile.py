@@ -13,6 +13,7 @@ from pathlib import Path
 from config import ROOT, ActionConfig
 from gesture_control.steps import APP, SYSTEM, URL, Step
 
+from . import motion
 from .annotation import POSES, Options, available, options
 from .interaction import Macro, Wheel, load_tools
 
@@ -151,6 +152,7 @@ def default_bindings(actions: ActionConfig | None = None) -> dict[str, Binding]:
 
 @dataclass
 class Profile:
+    features: motion.Features = field(default_factory=motion.Features)
     annotation: Options = field(default_factory=Options)
     permissions: dict[str, bool] = field(
         default_factory=lambda: {key: info.default for key, info in PERMISSIONS.items()}
@@ -254,6 +256,7 @@ def _steps_from(data: list) -> list[Step]:
 
 def profile_from_dict(data: dict) -> Profile:
     profile = Profile()
+    profile.features = motion.load(data.get("features"))
     profile.annotation = options(data.get("annotation"))
     for key, value in data.get("permissions", {}).items():
         if key in PERMISSIONS:
