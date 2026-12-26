@@ -118,7 +118,10 @@ def test_roles_order_and_mirror():
             NS(
                 hand_landmarks=pts,
                 hand_world_landmarks=pts,
-                handedness=[[NS(category_name=k, score=0.98)] for k in labels],
+                handedness=[
+                    [NS(category_name=("Left" if k == "Right" else "Right") if d.mirror else k, score=0.98)]
+                    for k in labels
+                ],
             ),
             t,
             1,
@@ -130,7 +133,7 @@ def test_roles_order_and_mirror():
     d.dominant = "Left"
     assert detect(0.3, "Left").handedness == "Left"
     d.mirror = False
-    assert detect(1, "Right").handedness == "Left"
+    assert detect(1, "Left").handedness == "Left"
 
 
 def test_secondary_zoom_and_pause(monkeypatch):
@@ -219,3 +222,209 @@ def test_qr_payload_round_trip():
     image = qr(value).toImage().convertToFormat(QImage.Format_Grayscale8)
     img = np.frombuffer(image.constBits(), np.uint8).reshape(image.height(), image.bytesPerLine())[:, : image.width()]
     assert app and cv2.QRCodeDetector().detectAndDecode(img)[0] == value
+
+
+@pytest.mark.parametrize("mirrored", [True, False])
+def test_physical_identity(mirrored):
+    from gesture_control.detection import physical_hand
+
+    for real, opposite in [("Left", "Right"), ("Right", "Left")]:
+        raw = opposite if mirrored else real
+        assert physical_hand(raw, mirrored) == real
+        assert physical_hand(raw, mirrored, True) == opposite
+
+
+def test_ambiguous_hands_do_not_force_a_primary():
+    d = HandDetector.__new__(HandDetector)
+    d.mirror = False
+    d.dominant = "Right"
+    d.history = {}
+
+    def frame(labels):
+        points = [[NS(x=0.5, y=0.4, z=0)] * 21 for _ in labels]
+        return NS(
+            hand_landmarks=points,
+            hand_world_landmarks=points,
+            handedness=[[NS(category_name=k, score=v)] for k, v in labels],
+        )
+
+    for labels in [[("Left", 0.9), ("Left", 0.91)], [("Right", 0.59)], [("Left", 0.9), ("Right", 0.95)]]:
+        assert d.assign(frame(labels), 1, 1) is None
+        assert d.uncertain and d.secondary is None
+
+
+def active_pointer(monkeypatch):
+    from gesture_control.actions import Mode
+    from gesture_control.recognizer import GestureReading
+
+    p = Profile()
+    p.features.dual = p.features.air = True
+    p.permissions["mouse"] = True
+    e = GestureEngine(AppConfig(), DryRunController(), p)
+    monkeypatch.setattr(e.router, "scope_block", lambda: None)
+    r = GestureReading(Gesture.POINTER, False, 1.0, 0, (0.32, 0.45), (0.5, 0.52), {}, {})
+    h = NS(aspect=1, score=0.95)
+    for i in range(22):
+        r.gesture = Gesture.NONE if i == 5 else Gesture.POINTER
+        assert not e.controls.route(r, h, i / 30)
+        e.mapper.update(r, i / 30)
+    assert e.mapper.mode is Mode.POINTER
+    return e, r, h
+
+
+def test_simultaneous_scroll_volume_precision_and_dropout(monkeypatch):
+    e, r, h = active_pointer(monkeypatch)
+    ctl = e.controls
+    ctl.practice = True
+    ctl.lab = "dual"
+    cursor = e.mapper._cursor
+    start = cursor.position
+    ctl.secondary = NS(world=None, raw_image=None, aspect=1)
+    rr = NS(gesture=Gesture.PEACE, palm_center=(0.2, 0.6))
+    monkeypatch.setattr(ctl.other, "recognize", lambda *_: rr)
+    monkeypatch.setattr("gesture_control.controls.ready_pose_of", lambda *_: None)
+    for t in (1, 1.4, 1.5):
+        r.index_tip = (0.6, 0.4)
+        if t == 1.5:
+            rr.palm_center = (0.2, 0.3)
+        assert not ctl.route(r, h, t)
+        e.mapper.update(r, t)
+    assert cursor.position[0] > start[0] and ctl.events[-1][0] == "Scroll up"
+    monkeypatch.setattr("gesture_control.controls.ready_pose_of", lambda *_: "thumbs_up")
+    for t in (2, 2.4):
+        assert not ctl.route(r, h, t)
+    assert ctl.events[-1][0] == "Volume up"
+    rr.gesture = Gesture.OPEN_PALM
+    monkeypatch.setattr("gesture_control.controls.ready_pose_of", lambda *_: None)
+    for t in (3, 3.4):
+        assert not ctl.route(r, h, t)
+    assert ctl.assist.precise
+    ctl.secondary = None
+    assert not ctl.route(r, h, 3.5) and not ctl.assist.precise
+    assert e.mapper._cursor is cursor
+    r.pinch_active = True
+    for t in (3.6, 3.7, 3.8):
+        e.mapper.update(r, t)
+    assert cursor.button_down
+    ctl.route(None, None, 3.82)
+    assert not cursor.button_down
+
+
+def test_air_does_not_destroy_pointer(monkeypatch):
+    e, r, h = active_pointer(monkeypatch)
+    cursor = e.mapper._cursor
+    ctl = e.controls
+    ctl.air.training = True
+    r.gesture = Gesture.OPEN_PALM
+    r.palm_center = (0.2, 0.2)
+    assert ctl.route(r, h, 1) and ctl.route(r, h, 1.6)
+    r.gesture = Gesture.POINTER
+    for i in range(22):
+        r.index_tip = (0.2 + i * 0.025, 0.5)
+        assert ctl.route(r, h, 2 + i * 0.03)
+    r.gesture = Gesture.OPEN_PALM
+    for t in (3, 3.1, 3.2, 4, 5):
+        assert ctl.route(r, h, t)
+    assert not ctl.air.active and ctl.air.result[1] == "Right"
+    ctl.air.training = False
+    r.gesture = Gesture.POINTER
+    for t in (6, 6.1):
+        ctl.route(r, h, t)
+    assert not ctl.route(r, h, 6.2)
+    assert e.mapper._cursor is cursor
+
+
+def test_motion_reasons_and_vertical_direction():
+    from gesture_control.motion import evaluate
+
+    f = Features()
+    for c in f.commands:
+        c["enabled"] = True
+        assert evaluate(c["samples"][0], f)[0] == c
+    assert evaluate([[0, 0]] * 4, f)[2] == "Incomplete gesture"
+    assert evaluate([[0, 0]] * 10, f)[2] == "Movement too small"
+    f.commands.append(dict(f.commands[0], name="Duplicate"))
+    assert evaluate(f.commands[0]["samples"][0], f)[2] == "Ambiguous command"
+
+
+def test_settings_and_swap_roundtrip(tmp_path):
+    p = Profile()
+    p.features.swap_hands = True
+    p.features.dominant = "Left"
+    p.features.secondary["pinky"] = "Shortcut"
+    p.features.shortcut = "ctrl+r"
+    save_profile(p, tmp_path / "profile")
+    assert load_profile(tmp_path / "profile")[0].features == p.features
+
+
+def test_target_sequence_requires_modifiers():
+    from PySide6.QtWidgets import QApplication
+
+    from gesture_control.gui.interaction_pages import Targets
+
+    app = QApplication.instance() or QApplication([])
+    w = Targets()
+    w.started = time.monotonic()
+    for i in [0, 1, 1, 2, 2]:
+        if w.misses == 2:
+            w.scrolled = True
+        w.select(w.spots[i][:2], w.misses == 1, 0.12)
+    assert app and w.index == 3 and w.misses == 2 and w.finished
+    w.reset()
+    assert not w.finished and not w.times
+
+
+@pytest.mark.parametrize("mode", ["light", "dark"])
+def test_labs_safe_and_navigable(monkeypatch, tmp_path, mode):
+    from copy import deepcopy
+
+    from PySide6.QtWidgets import QApplication
+
+    from gesture_control.gui import theme
+    from gesture_control.gui.interaction_pages import AirPage, DualPage
+    from gesture_control.gui.state import AppState, EngineController
+
+    app = QApplication.instance() or QApplication([])
+    state = AppState(tmp_path / "settings.json", tmp_path / "calibration.json")
+    ctrl = EngineController(state)
+    state.profile.permissions["camera"] = True
+    state.profile.permissions["mouse"] = False
+    previous = theme.CURRENT_MODE
+    theme.apply_theme(mode)
+    # Exercise real start/stop and controller setup without opening a camera.
+    monkeypatch.setattr(ctrl, "_run", lambda stop: None)
+    for cls in [DualPage, AirPage]:
+        page = cls(state, ctrl)
+        page.resize(920, 700)
+        page.show()
+        app.processEvents()
+        page.begin()
+        assert ctrl.practice and ctrl.purpose == page.kind
+        engine = ctrl._make_engine(deepcopy(state.profile))
+        ctrl.engine = engine
+        ctrl._set_status(ctrl.RUNNING)
+        assert isinstance(engine.os, DryRunController) and not engine.ink
+        if cls is DualPage:
+            assert engine.profile.features.dual and not state.profile.permissions["mouse"]
+            engine.controls.monitor = (("POINTER", 0.91, "Active", 1), ("PEACE", 0.95, "Scroll", 1), (0.28, 0.4), False)
+            page.tick()
+            engine.controls.event("Select", (0.1, False), (0.28, 0.4))
+            engine.controls.event("Volume up", 0.35)
+            page.tick()
+            assert page.area.index == 1 and page.volume.value() == 55
+        else:
+            page.guide.setCurrentText("Clockwise")
+            engine.controls.air.result = (10, "Right", 97, "", 1.05)
+            page.tick()
+            page.tick()
+            assert page.attempts == 1 and page.hits == 0
+            page.reset()
+            page.tick()
+            assert page.attempts == 0
+        assert not page.grab().isNull()
+        page.end()
+        ctrl.shutdown()
+        ctrl.engine = None
+        ctrl._set_status(ctrl.STOPPED)
+        page.close()
+    theme.apply_theme(previous)

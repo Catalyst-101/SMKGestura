@@ -133,6 +133,10 @@ class MainWindow(QMainWindow):
         self.stack = QStackedWidget()
         self.dashboard = DashboardPage(state, controller)
         self.gestures = GesturesPage(state, controller)
+        from .interaction_pages import AirPage, DualPage
+
+        self.dual = DualPage(state, controller)
+        self.air = AirPage(state, controller)
         self.apps = AppsPage(state, controller)
         self.practice = PracticePage(state, controller)
         self.calibration = CalibrationPage(state, controller)
@@ -153,6 +157,8 @@ class MainWindow(QMainWindow):
         for item in (
             ("Workspace", "workspace", "Live camera and control", self.dashboard),
             ("Gestures", "gestures", "Gesture library and mappings", self.gestures),
+            ("Two-Hand Mode", "dual", "Hand roles and combined practice", self.dual),
+            ("Air Commands", "air", "Motion library and safe testing", self.air),
             ("Command Wheel", "wheel", "Radial actions", self.wheel),
             ("Macro Studio", "studio", "Gesture sequences", self.studio),
             ("Applications", "apps", "Application profiles", self.apps),
@@ -233,7 +239,7 @@ class MainWindow(QMainWindow):
     def sync_tools(self):
         c = self.controller
         e = c.engine if c.status == c.RUNNING else None
-        self.feedback.sync(getattr(e, "controls", None))
+        self.feedback.sync(getattr(e, "controls", None) if not c.practice else None)
         tools = getattr(e, "tools", None)
         hand = self.dashboard.spatial.hand
         sample = getattr(e, "latest", None)
@@ -312,7 +318,8 @@ class MainWindow(QMainWindow):
             self.status_text.setText(("Practice  /  " if c.practice else "") + e.controls.status)
             return
         if not note and not mode:
-            self.status_text.setText("Practice simulation" if c.practice else "Active control")
+            state = getattr(getattr(e, "controls", None), "cursor_state", "Active control")
+            self.status_text.setText(("Practice simulation · " if c.practice else "") + state)
         if note or mode:
             self.status_text.setText(("Simulation  /  " if c.practice else "") + (note or mode)[:78])
 
@@ -347,7 +354,7 @@ class MainWindow(QMainWindow):
 
     def resizeEvent(self, event) -> None:
         super().resizeEvent(event)
-        compact = self.width() < 1160
+        compact = self.width() < 1060
         for nav, name, _, _, _ in self._nav_meta:
             nav.setText("" if compact else {"Gestures": "Gesture Lab", "Command Wheel": "Automation"}.get(name, name))
             nav.setAccessibleName(name)

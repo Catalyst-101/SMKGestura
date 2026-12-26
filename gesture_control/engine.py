@@ -89,6 +89,12 @@ class GestureEngine:
         self._pending_profile = profile
 
     def _apply_profile(self, profile: Profile) -> None:
+        if (self.profile.features.dominant, self.profile.features.swap_hands) != (
+            profile.features.dominant,
+            profile.features.swap_hands,
+        ):
+            self.mapper.set_paused(self.mapper.paused, time.monotonic())
+            self.recognizer.reset()
         self.controls.reset()
         self.profile = profile
         self.router.profile = profile
@@ -165,6 +171,8 @@ class GestureEngine:
         if self.profile.features.dual:
             self.cfg.detection.num_hands = 2
         detector = HandDetector(self.cfg.detection, self.cfg.filters)
+        if hasattr(detector, "mirror"):
+            detector.mirror = self.source.f.mirror if self.source else self.cfg.capture.mirror
         camera: CameraStream | None = None
         frame_times: deque[float] = deque(maxlen=60)
         inference_ms: deque[float] = deque(maxlen=600)
@@ -226,7 +234,7 @@ class GestureEngine:
                     t0 = time.perf_counter()
                     if self.profile.features.dual:
                         detector.dominant = self.profile.features.dominant
-                        detector.mirror = self.profile.features.mirror if self.source else self.cfg.capture.mirror
+                        detector.swap = self.profile.features.swap_hands
                     hand = detector.detect(frame.rgb, frame.timestamp)
                     inference_ms.append((time.perf_counter() - t0) * 1000.0)
                     if hand is not None:
@@ -244,6 +252,7 @@ class GestureEngine:
                             filters_cleared = True
                     tools = self.tools
                     self.controls.secondary = getattr(detector, "secondary", None)
+                    self.controls.uncertain = getattr(detector, "uncertain", False)
                     if self.source and not self.source.live():
                         raise RuntimeError("Phone stream interrupted. Reconnect in Settings.")
                     if stop.is_set():
@@ -259,6 +268,8 @@ class GestureEngine:
                         consumed = self.toggle_pause.is_set()
                     elif self.controls.route(reading, hand, frame.timestamp):
                         consumed = True
+                    elif self.controls.lab:
+                        consumed = False
                     elif self.mapper.mode is Mode.IDLE:
                         consumed = tools.update(reading, self.ready, frame.timestamp, hand.aspect if hand else 1)
                     else:
@@ -272,6 +283,7 @@ class GestureEngine:
                         status = self.mapper._status()
                     else:
                         status = self.mapper.update(reading, frame.timestamp)
+                    self.controls.report(hand, reading, status, frame.timestamp)
                     self.latest = (
                         frame.timestamp,
                         hand.world.copy() if hand else None,

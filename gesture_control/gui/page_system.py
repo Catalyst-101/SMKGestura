@@ -189,11 +189,14 @@ class SettingsPage(Page):
 
         from .annotation_settings import preferences
 
-        self.body.addWidget(label("Interaction tools", "section"))
+        self.body.addWidget(label("Smart Cursor", "section"))
         self.annotation_button = button("Configure annotation…", lambda: preferences(self, state))
-        from .features import sources, tools
+        from .features import configure, sources
 
-        self.body.addLayout(tools(self, state, controller))
+        self.body.addWidget(
+            button("Configure Smart Cursor…", lambda: configure(self, state, controller, "Smart Cursor"))
+        )
+        self.body.addWidget(label("Annotation", "section"))
         self.body.addWidget(self.annotation_button)
         # 1. Appearance
         self.body.addWidget(label("Appearance", "section"))

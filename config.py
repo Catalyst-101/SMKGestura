@@ -21,14 +21,17 @@ class CaptureConfig:
     width: int = 640
     height: int = 480
     target_fps: int = 30
-    # Drop camera frames above this rate to save CPU. 0 means no limit.
+
+    # Drop frames above this rate to save CPU. Set to 0 for unlimited FPS.
     max_fps: int = 0
     mirror: bool = True
-    # Scale applied to the frame given to MediaPipe (the display stays full size).
+
+    # Scale only the frame sent to MediaPipe. Keep the display at full size.
     processing_scale: float = 1.0
     # "auto" picks DirectShow on Windows, which opens faster than Media Foundation.
     backend: str = "auto"
-    # Frames discarded after opening: the first ones can be black during auto-exposure.
+
+    # Skip initial frames while the camera adjusts exposure.
     warmup_frames: int = 5
 
 
@@ -39,7 +42,8 @@ class DetectionConfig:
     min_detection_confidence: float = 0.6
     min_presence_confidence: float = 0.5
     min_tracking_confidence: float = 0.5
-    # Run the detector on every Nth frame. 2 halves the CPU load but adds latency.
+
+    # Run detection every Nth frame. Set to 2 to process alternate frames.
     detect_every_n: int = 1
 
 
@@ -71,7 +75,8 @@ class RecognizerConfig:
     # A thumb tip further than this from the index knuckle is "out" (thumbs-up, not fist).
     # Measured in palm lengths, like the pinch ratio.
     fist_thumb_max_ratio: float = 0.55
-    # Thumb-to-index distance in palm lengths. On < off gives hysteresis.
+
+    # Measure the pinch gap in palm lengths. A wider release gap prevents flicker.
     pinch_on_ratio: float = 0.28
     pinch_off_ratio: float = 0.42
 

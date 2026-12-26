@@ -44,6 +44,23 @@ def normalize(points):
     return (path - path.mean(0)) / max(np.ptp(path, axis=0).max(), 1e-6)
 
 
+def vertical():
+    return [
+        dict(
+            name=name,
+            enabled=False,
+            builtin=True,
+            vertical=True,
+            samples=[normalize(points).tolist()],
+            steps=[dict(type="hotkey", value=key)],
+        )
+        for name, points, key in [
+            ("Swipe up", [(0, 1), (0, 0)], "page_up"),
+            ("Swipe down", [(0, 0), (0, 1)], "page_down"),
+        ]
+    ]
+
+
 def defaults():
     return [
         dict(
@@ -54,7 +71,7 @@ def defaults():
             builtin=True,
         )
         for name, (points, k, action) in DEFAULTS.items()
-    ]
+    ] + vertical()
 
 
 SECONDARY = {
@@ -86,6 +103,8 @@ class Features:
     radius: int = 50
     precision: int = 45
     exclude: str = ""
+    swap_hands: bool = False
+    shortcut: str = "ctrl+z"
     dual: bool = False
     dominant: str = "Right"
     secondary: dict = field(default_factory=lambda: SECONDARY.copy())
@@ -125,6 +144,8 @@ def load(data):
             setattr(f, key.name, value)
     f.secondary = {k: f.secondary.get(k, v) for k, v in SECONDARY.items()}
     f.commands = [c for c in f.commands if valid_command(c)]
+    if not any(c.get("vertical") for c in f.commands):
+        f.commands.extend(v for v in vertical() if all(c["name"] != v["name"] for c in f.commands))
     if not valid_command(dict(name="Alt", enabled=True, steps=f.alternate, samples=[normalize(circle).tolist()])):
         f.alternate = Features().alternate
     f.radius = min(150, max(12, f.radius))
@@ -132,7 +153,7 @@ def load(data):
     f.precision = min(95, max(10, f.precision))
     if f.dominant not in ("Left", "Right"):
         f.dominant = "Right"
-    f.secondary = {k: v if v in SECONDARY.values() else "Off" for k, v in f.secondary.items()}
+    f.secondary = {k: v if v in (*SECONDARY.values(), "Shortcut") else "Off" for k, v in f.secondary.items()}
     return f
 
 
@@ -150,19 +171,29 @@ def score(path, template):
     return max(0.0, 1 - 1.6 * float(error))
 
 
-def match(points, f):
-    if len(points) < 8 or np.ptp(points, axis=0).max() < 0.13:
-        return None, 0
+def evaluate(points, f):
+    if len(points) < 8:
+        return None, 0, "Incomplete gesture"
+    if np.ptp(points, axis=0).max() < 0.13 or np.linalg.norm(np.diff(points, axis=0), axis=1).sum() < 0.16:
+        return None, 0, "Movement too small"
     path = normalize(points)
     ranks = sorted(
         ((max(score(path, s) for s in c["samples"]), i) for i, c in enumerate(f.commands) if c.get("enabled")),
         reverse=True,
     )
     if not ranks:
-        return None, 0
+        return None, 0, "No enabled commands"
     best, i = ranks[0]
-    accepted = best >= max(0.6, f.threshold / 100) and (len(ranks) == 1 or best - ranks[1][0] > 0.055)
-    return (f.commands[i] if accepted else None), round(100 * best)
+    score_pct = round(best * 100)
+    if best < max(0.6, f.threshold / 100):
+        return None, score_pct, "No close match"
+    if len(ranks) > 1 and best - ranks[1][0] <= 0.055:
+        return None, score_pct, "Ambiguous command"
+    return f.commands[i], score_pct, ""
+
+
+def match(points, f):
+    return evaluate(points, f)[:2]
 
 
 class Air:
@@ -176,8 +207,16 @@ class Air:
         self.block = False
         self.cancel = False
         self.training = False
+        self.state = "Idle"
+        self.aspect = 1
+        self.last_seen = 0.0
+        self.result = None
+        self.released = 0
 
     def finish(self, t, message="Cancelled"):
+        if self.state != "Processing":
+            self.state = "Cancelled"
+        self.released = 0
         self.view = (tuple(self.path), message, t)
         self.block = True
         self.active = False
@@ -187,26 +226,47 @@ class Air:
 
     def feed(self, r, aspect, t, f, trigger, execute):
         pose = r.gesture.value if r else ""
+        if r:
+            self.aspect = aspect
         if self.cancel:
             self.cancel = False
             self.since = None
-            if self.active:
+            if self.active or self.state == "Activation pending":
                 self.finish(t)
         if self.block:
-            if t >= self.until and pose in ("NONE", "OPEN_PALM", "") and not trigger:
-                self.block = False
+            self.released = self.released + 1 if not trigger and pose in ("NONE", "POINTER") else 0
+            if t >= self.until:
+                self.state = "Cooldown"
+                if t > self.until + 1:
+                    self.view = ((), "Release · Point to resume", 0)
+                if self.released >= 2 or (not trigger and pose == "NONE"):
+                    self.block = False
+                    self.state = "Idle"
+                    if not self.view[2]:
+                        self.view = ((), "", 0)
             return True
         if not self.active:
             if not trigger:
+                if self.since is not None:
+                    self.view = ((), "", 0)
                 self.since = None
+                self.state = "Idle"
                 return False
             if self.since is None:
                 self.since = t
+                self.state = "Activation pending"
+                self.view = ((), "Air · Hold to activate", 0)
             if t - self.since >= 0.55:
                 self.active = True
+                self.state = "Recording"
+                self.last_seen = t
                 self.since = t
                 self.confirmed = 0
                 self.view = ((), "Air  ·  Point to draw", 0)
+            return True
+        if r:
+            self.last_seen = t
+        if not r and t - self.last_seen < 0.18:
             return True
         if not r or pose == "FIST" or t - self.since > 10:
             self.finish(t)
@@ -222,11 +282,14 @@ class Air:
             self.confirmed += 1
             if self.confirmed >= 3:
                 points = np.asarray(self.path) * [aspect, 1]
-                cmd, confidence = match(points, f)
+                self.state = "Processing"
+                cmd, confidence, reason = evaluate(points, f)
+                self.result = (t, cmd["name"] if cmd else None, confidence, reason, t - self.since)
                 if self.training and len(points) >= 8 and np.ptp(points, axis=0).max() >= 0.13:
                     self.sample = normalize(points).tolist()
-                result = (cmd["name"] if cmd else "Unrecognized — try again") + f"  ·  {confidence}%"
+                result = (cmd["name"] if cmd else reason) + f"  ·  {confidence}%"
                 self.finish(t, result)
+                self.state = "Recognized" if cmd else "Rejected"
                 if cmd and not self.training:
                     execute(cmd["steps"])
         else:

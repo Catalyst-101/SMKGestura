@@ -170,6 +170,12 @@ class CursorController:
             self._move()
         return clicked
 
+    def suspend(self):
+        self.release()
+        self._armed = False
+        self._pinch_frames = 0
+        self._filter.reset()
+
     def _update_button(self, reading: GestureReading, t: float) -> bool:
         if not reading.pinch_active:
             self._armed = True
@@ -204,7 +210,13 @@ class CursorController:
         # Stays put from the first frame of a double click, before it has been held long enough.
         if reading.gesture is Gesture.PEACE:
             return True
-        return reading.pinch_ratio < self.pinch_off_ratio * self.cfg.freeze_ratio_margin
+        near = reading.pinch_ratio < self.pinch_off_ratio * self.cfg.freeze_ratio_margin
+        return near and (
+            reading.pinch_active
+            or (
+                self._last_sent is not None and np.linalg.norm(self._pos - self._last_sent) < self.cfg.drag_threshold_px
+            )
+        )
 
     def _move(self) -> None:
         if self._last_sent is not None and np.linalg.norm(self._pos - self._last_sent) < self.cfg.deadzone_px:
@@ -241,6 +253,7 @@ class ActionMapper:
         self._blocked_until = float("-inf")
         self._last_fired: dict[str, float] = {}
         self._last_hand_at = float("-inf")
+        self._point_gap = False
         self._hand_tracked = False
         self._flash: str | None = None
         self._flash_at = 0.0
@@ -258,7 +271,20 @@ class ActionMapper:
         self._last_hand_at = t
         self._hand_tracked = True
 
-        changed = self.stabilizer.update(reading.custom or reading.gesture)
+        # One inconclusive observation can interrupt an otherwise deliberate point.
+        # Never bridge a conflicting gesture, a lost hand or two unknown frames.
+        label = reading.custom or reading.gesture
+        gap = (
+            self.mode is Mode.IDLE
+            and label is Gesture.NONE
+            and self.stabilizer.candidate is Gesture.POINTER
+            and self.stabilizer.count >= 2
+            and not self._point_gap
+        )
+        self._point_gap = gap
+        if gap:
+            return self._status()
+        changed = self.stabilizer.update(label)
         if self.paused:
             return self._status()
 
@@ -271,6 +297,10 @@ class ActionMapper:
         return self._status()
 
     def _on_no_hand(self, t: float) -> None:
+        if self._cursor:
+            self._cursor.suspend()
+        elif self.stabilizer.candidate is Gesture.POINTER:
+            self.stabilizer.reset()
         if self._hand_tracked and t - self._last_hand_at > self.cfg.stability.hand_lost_grace_s:
             self._hand_tracked = False
             self.stabilizer.reset()
@@ -287,7 +317,7 @@ class ActionMapper:
 
         if direction is not None:
             self._fire("swipe_right" if direction == SWIPE_RIGHT else "swipe_left", t)
-        elif stable is Gesture.POINTER:
+        elif stable is Gesture.POINTER and reading.gesture is Gesture.POINTER:
             self._enter_mode("pointer_mode", changed, t)
         elif stable is Gesture.PINCH:
             self._enter_mode("volume_mode", changed, t)
@@ -301,6 +331,8 @@ class ActionMapper:
 
     def _enter_mode(self, gesture_id: str, changed: bool, t: float) -> None:
         if not self.router.is_enabled(gesture_id):
+            if changed:
+                self._notify("Disabled: " + gesture_id, t)
             return
         reason = self.router.mode_block(gesture_id)
         if reason is not None:
@@ -339,7 +371,13 @@ class ActionMapper:
 
     def _update_pointer(self, reading: GestureReading, changed: bool, t: float) -> None:
         stable = self.stabilizer.stable
-        if stable in _POINTER_EXITS:
+        reason = self.router.mode_block("pointer_mode")
+        if reason or not self.router.is_enabled("pointer_mode"):
+            self._notify(reason or "Pointer disabled", t)
+            self._leave_mode(t)
+            return
+        if stable in _POINTER_EXITS and not (reading.pinch_active and self._cursor.button_down):
+            self._notify("Pointer Mode Inactive", t)
             self._leave_mode(t)
             return
         self._cursor.assist = getattr(self, "assist", None)

@@ -13,7 +13,16 @@ def _draw_icon_shape(p: QPainter, name: str, color: QColor) -> None:
     p.setPen(pen)
     p.setBrush(Qt.NoBrush)
 
-    if name == "wheel":
+    if name == "dual":
+        for x in (2, 13):
+            p.drawRoundedRect(QRectF(x, 10, 9, 11), 3, 3)
+            for i in range(3):
+                p.drawLine(x + 1 + 3 * i, 5 - (i == 1) * 2, x + 1 + 3 * i, 12)
+    elif name == "air":
+        p.drawPolyline([QPointF(x, y) for x, y in [(3, 18), (8, 5), (14, 18), (21, 4)]])
+        p.drawLine(21, 4, 15, 6)
+        p.drawLine(21, 4, 22, 10)
+    elif name == "wheel":
         p.drawEllipse(QPointF(12, 12), 9, 9)
         p.drawEllipse(QPointF(12, 12), 3, 3)
         for _ in range(6):

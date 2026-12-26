@@ -123,6 +123,10 @@ class Assist:
         for item in items:
             left, u, r, b, x, y = item
             dist = np.hypot(max(left - p[0], p[0] - r, 0), max(u - p[1], p[1] - b, 0))
+            # A control already under the pointer must not pull the user to its center.
+            if dist == 0 and max(r - left, b - u) > 80:
+                candidates.clear()
+                break
             if dist > f.radius * (2 if f.bubble else 1):
                 continue
             d = np.array([x, y]) - p
@@ -147,6 +151,12 @@ class Assist:
         pos = self.out + delta * gain
         self.out = pos + (p - pos) * (0.09 + 0.91 * gain**4)
         if self.target and (f.bubble or f.magnet):
-            weight = 1 if f.bubble else f.strength / 100 * max(0, 1 - dist / f.radius) * max(0, 1 - speed / 1800)
+            weight = (
+                max(0, min(1, (1200 - speed) / 600))
+                if f.bubble
+                else f.strength / 100 * max(0, 1 - dist / f.radius) * max(0, 1 - speed / 1800)
+            )
+            if dist == 0:
+                weight = 0
             return self.out + weight * (np.array([x, y]) - self.out)
         return self.out

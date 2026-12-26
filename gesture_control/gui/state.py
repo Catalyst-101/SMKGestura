@@ -141,8 +141,16 @@ class EngineController(QObject):
                 or self.engine.profile.wheel != self.state.profile.wheel
             ):
                 self.engine.router.cancel()
-            self.engine.set_profile(copy.deepcopy(self.state.profile))
-            self.engine.preview_enabled = self.state.profile.general.show_preview or self.silent
+            pending = copy.deepcopy(self.state.profile)
+            if self.practice and self.purpose == "dual":
+                pending.features.dual = True
+                pending.permissions["mouse"] = True
+                pending.apps = []
+                pending.scope = "all"
+            self.engine.set_profile(pending)
+            self.engine.preview_enabled = (
+                self.state.profile.general.show_preview or self.silent or self.purpose in ("dual", "air_lab", "air")
+            )
 
     def _make_engine(self, profile: Profile):
         # Imported here because MediaPipe takes seconds to load, and the window shouldn't wait.
@@ -155,8 +163,16 @@ class EngineController(QObject):
         engine = GestureEngine(cfg, os_ctl, profile)
         if hasattr(engine, "controls"):
             engine.controls.practice = self.practice
+            engine.controls.lab = self.purpose if self.purpose in ("air", "dual", "air_lab") else ""
+            if self.purpose == "dual":
+                profile.features.dual = True
+                profile.permissions["mouse"] = True
+                profile.scope = "all"
+                profile.apps = []
+            if self.purpose == "air_lab":
+                profile.features.air = True
             engine.controls.skip = self.silent or self.purpose.startswith(("wheel", "test:"))
-            engine.controls.air.training = self.purpose == "air"
+            engine.controls.air.training = self.purpose in ("air", "air_lab")
             if profile.features.source == "Phone Camera":
                 engine.source = self.phone.source(cfg.capture, profile.features)
         if not self.practice:
@@ -171,7 +187,9 @@ class EngineController(QObject):
         engine.tools.wheel_only = self.purpose == "wheel"
         if self.purpose.startswith("test:"):
             engine.tools.test = self.purpose[5:]
-        engine.preview_enabled = profile.general.show_preview or self.silent
+        engine.preview_enabled = (
+            profile.general.show_preview or self.silent or self.purpose in ("dual", "air_lab", "air")
+        )
         engine.compact_preview = self.compact_preview
         return engine
 

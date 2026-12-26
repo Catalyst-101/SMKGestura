@@ -23,14 +23,18 @@ The main desktop interface uses Python and PySide6. It has a live Workspace, a s
 
 ## Try the new controls
 
-Stop tracking before configuring a mode. All three are optional in **Settings → Interaction tools**. Start with **Practice** enabled in Workspace. **Ctrl+Alt+G** pauses gesture actions. Use **Stop tracking** to end a session.
+Stop tracking before configuring a mode. Open **Two-Hand Mode** and **Air Commands** directly from the top navigation. At narrow widths, hover over the two hands or the rising zigzag icon. **Smart Cursor** is in Settings. Start with **Practice** enabled in Workspace. **Ctrl+Alt+G** pauses gesture actions. Use **Stop tracking** to end a session.
+
+### Pointer Mode
+
+Check that **Permissions** allows Camera and Mouse, and that Point and Click are enabled in Gesture Lab. Go to **Workspace → Start tracking**. Raise only your index finger and hold until Pointer Mode Active appears. Move the tip, pinch and release to select, or keep pinching and move to drag. Raise index and middle fingers for a double click. Raise only the little finger for the default right click. Open the hand away from the Air activation corner to exit. If the pointer does not move, check the pause shortcut, app exclusions and which hand is primary. Turn off Workspace Practice when you want actual desktop control.
 
 ### Air Commands
 
-1. Enable **Air Commands** and save. Hold an open palm in the upper-left third of the preview for just over half a second. You can change corners.
+1. Open **Air Commands** and turn on **Enable**. Changes save automatically. Hold an open palm in the upper-left third of the preview for just over half a second. You can change corners.
 2. When the lime indicator appears, point with your index finger and draw one continuous stroke. Move far enough to make the shape clear.
-3. Show an open palm to finish, or select Peace as confirmation in settings. A fist or Esc cancels. Relax after each command.
-4. For a custom command choose **New command → Test / Record**. Repeat the above steps. Check the preview, choose **Add trace** and repeat for variations. Give it a name and choose an app, shortcut or action. Choose **Done**, then **Save**. The test never runs the assigned action. Use **Edit / Test** to change or disable a mapping.
+3. Show an open palm to finish, or select Peace in the Finish menu. A fist or Esc cancels. Lower the confirmation pose and point again to resume pointer control.
+4. For a custom command choose **New command → Test / Record**. Repeat the above steps. Check the preview, choose **Add trace** and repeat for variations. Give it a name and choose an app, shortcut or action. Choose **Done**, then **Save**. The test never runs the assigned action. Use **Edit** to change a mapping or the switch next to it to disable it.
 
 | Stroke | Default result |
 | --- | --- |
@@ -42,16 +46,19 @@ Stop tracking before configuring a mode. All three are optional in **Settings �
 | Up / down arrow | Maximize / restore or minimize |
 | X | Escape |
 | Triangle | Open desktop annotation |
+| Swipe up / down | Page Up / Page Down, initially disabled |
+
+Choose **Test** next to one command for a reference trace, or **Start Testing → Free practice** for any enabled command. Follow the arrow from the lime start dot. The practice canvas displays your trace. Similarity compares geometry. Practice accuracy counts matches to the selected goal, or any recognized command in free practice. Cancellations are excluded. **Restart Test** clears the measurements. **Exit Testing** stops the camera session.
 
 For arrows, draw the shaft to the tip, go to the left wing, return to the tip and draw the right wing. For X, draw from top left to bottom right, backtrack to the center, then go to top right and finish at bottom left. Draw a triangle clockwise from the top. Select any entry and open **Edit / Test** to see the path.
 
 ### Smart Cursor
 
-Enable it, point to enter pointer mode, then approach a small Windows button. Slow movements get finer control. The outline marks the proposed target. Bubble mode snaps to the nearest eligible target within a limited range. You still pinch to click. Dragging suspends attraction. Enter executable names separated by commas to exclude apps. Programs with inaccessible controls may have no assistance.
+Choose **Settings → Configure Smart Cursor**. Enable it, point to enter pointer mode, then approach a small Windows button. Slow movements get finer control. The outline marks the proposed target. Bubble mode snaps to the nearest eligible target within a limited range. You still pinch to click. Dragging suspends attraction. Enter executable names separated by commas to exclude apps. Programs with inaccessible controls may have no assistance.
 
 ### Two-Hand Mode
 
-Choose the pointer hand. Point to move, pinch to click or hold and move to drag. In pointer mode raise the little finger alone for right click. Keep the primary hand in view. The second hand uses a different landmark color. Hold a secondary pose for about a third of a second.
+Select your physical primary hand from the top bar of this page. Turn on Enable for live control. Raise one hand at a time in **Start Testing**. If an unusual camera reverses both labels, exit testing, change **Swap camera labels**, and test again. Point to move, pinch to click or hold and move to drag. In pointer mode raise the little finger alone for right click. Keep the primary hand in view. The second hand uses a different landmark color. Hold a secondary pose for about a third of a second.
 
 | Other hand | Default behavior |
 | --- | --- |
@@ -62,6 +69,8 @@ Choose the pointer hand. Point to move, pinch to click or hold and move to drag.
 | Index and little finger | Hold while pinching with primary for alternate action, initially Copy |
 
 Remap these controls in Two-Hand Mode. Optional zoom requires both open palms held still first, then moving apart or closer. The shortcuts depend on the foreground app. Losing the secondary hand restores primary operation. Losing the pointer hand stops interaction. Annotation has priority over drawing commands and pointer assistance.
+
+**Try the two-hand challenge.** Start Testing simulates controls even when live Two-Hand Mode is off. Pinch the large target, then hold your secondary palm open until Precision Mode Active appears and pinch the smaller target. Keep pointing and move your secondary peace sign vertically. Pinch the final target. Try thumbs up or down to change simulated volume. Hits require the requested modifier or scroll step as well as a pinch on target. Time starts with the first cursor position. The mean pinch time measures the hold until selection, excluding camera and network transit. Press Restart Test for another run. Stop the test before changing assignments.
 
 ### Use a phone instead of a webcam
 

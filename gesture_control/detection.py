@@ -27,7 +27,17 @@ def _to_array(landmarks) -> np.ndarray:
     return np.array([(p.x, p.y, p.z) for p in landmarks], dtype=np.float64)
 
 
+def physical_hand(label, mirrored, swap=False):
+    """The bundled Tasks model labels unreflected frames anatomically."""
+    if label not in ("Left", "Right"):
+        return None
+    return ("Left" if label == "Right" else "Right") if mirrored != swap else label
+
+
 class HandDetector:
+    swap = False
+    uncertain = False
+
     def __init__(self, cfg: DetectionConfig, filters: FilterConfig) -> None:
         if not cfg.model_path.exists():
             raise FileNotFoundError(
@@ -81,38 +91,46 @@ class HandDetector:
             world=self._world_filter(raw_world, timestamp),
             raw_image=raw_image,
             aspect=rgb.shape[1] / rgb.shape[0],
-            handedness=category.category_name,
+            handedness=physical_hand(category.category_name, self.mirror, self.swap),
             score=category.score,
         )
 
     def assign(self, result, t, aspect):
-        from itertools import permutations
-
-        hands = []
+        self.secondary = None
+        self.uncertain = False
+        candidates = {}
         for points, world, labels in zip(result.hand_landmarks, result.hand_world_landmarks, result.handedness):
+            if not labels:
+                continue
             label = labels[0]
-            name = label.category_name
-            if not self.mirror:
-                name = "Right" if name == "Left" else "Left"
-            if label.score >= 0.55:
-                hands.append((_to_array(points), _to_array(world), name, label.score))
-
-        def cost(hand, role):
-            raw, _, name, score = hand
-            prev = self.history.get(role)
-            distance = min(0.6, np.linalg.norm(raw[0, :2] - prev[0])) if prev and t - prev[1] < 0.32 else 0.4
-            return distance + (0 if name == role else 0.44 * score)
-
-        roles = min(
-            permutations(("Left", "Right"), len(hands)), key=lambda roles: sum(cost(h, r) for h, r in zip(hands, roles))
-        )
+            role = physical_hand(label.category_name, self.mirror, self.swap)
+            if not role or label.score < 0.70:
+                self.uncertain = True
+                continue
+            if role in candidates:
+                self.uncertain = True
+                return None
+            candidates[role] = (_to_array(points), _to_array(world), label.score)
+        # Never force a second identity. Reject overlap or a jump onto the other track.
+        if len(candidates) == 2:
+            wrists = [v[0][0, :2] for v in candidates.values()]
+            if np.linalg.norm((wrists[0] - wrists[1]) * [aspect, 1]) < 0.055:
+                self.uncertain = True
+                return None
         primary = None
-        for role, (raw, world, _, score) in zip(roles, hands):
+        for role, (raw, world, score) in candidates.items():
+            prior = self.history.get(role)
+            opposite = self.history.get("Left" if role == "Right" else "Right")
+            here = raw[0, :2]
+            if opposite and t - opposite[1] < 0.22 and np.linalg.norm(here - opposite[0]) < 0.09:
+                if not prior or t - prior[1] > 0.22 or np.linalg.norm(here - prior[0]) > 0.12:
+                    self.uncertain = True
+                    continue
             a, b = self.pairs[role]
-            if role not in self.history or t - self.history[role][1] > 0.32:
+            if not prior or t - prior[1] > 0.25:
                 a.reset()
                 b.reset()
-            self.history[role] = (raw[0, :2], t)
+            self.history[role] = (here, t)
             data = HandData(a(raw, t), b(world, t), raw, aspect, role, score)
             if role == self.dominant:
                 primary = data

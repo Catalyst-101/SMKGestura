@@ -13,7 +13,6 @@ from PySide6.QtWidgets import (
     QHBoxLayout,
     QLabel,
     QLineEdit,
-    QListWidget,
     QMessageBox,
     QScrollArea,
     QSpinBox,
@@ -21,9 +20,8 @@ from PySide6.QtWidgets import (
     QWidget,
 )
 
-from ..motion import SECONDARY
 from ..phone import endpoint
-from ..steps import Step, describe_step
+from ..steps import Step
 from .editors import ActionPicker
 from .widgets import Toggle, button, label
 
@@ -167,8 +165,6 @@ def configure(parent, state, c, title):
         return QMessageBox.information(parent, title, "Stop tracking before changing interaction modes.")
     f = deepcopy(state.profile.features)
     d = Panel(parent, title)
-    form = d.form
-    picker = None
     if title == "Smart Cursor":
         d.field(f, "smart", "Enable Smart Cursor")
         d.hint("Assists the pointer near Windows controls. Pinch to click. Dragging stays manual.")
@@ -184,77 +180,31 @@ def configure(parent, state, c, title):
         d.field(f, "radius", "Activation distance · px", (12, 150))
         d.field(f, "precision", "Precision sensitivity %", (10, 95))
         d.field(f, "exclude", "Exclude apps").setPlaceholderText("game.exe, editor.exe")
-    elif title == "Two-Hand Mode":
-        d.field(f, "dual", "Track both hands")
-        d.field(f, "dominant", "Pointer hand", ["Right", "Left"])
-        d.hint(
-            "Point to move, pinch to click or drag. Raise only your little finger for the default right click. Save, then open Practice to test without desktop actions."
-        )
-        d.field(f, "right", "Right click in pointer mode", ["pinky", "rock", "call", "Off"])
-        d.field(f, "zoom", "Hold both palms, spread to zoom")
-        form.addRow(label("Secondary hand", "section"))
-        for k in SECONDARY:
-            form.addRow(
-                k.replace("_", " ").title(),
-                choose(list(SECONDARY.values()), f.secondary[k], lambda v, key=k: f.secondary.update({key: v})),
-            )
-        d.hint(
-            "Air needs Air Commands enabled. For an alternate click hold the modifier, then pinch with the pointer hand."
-        )
-        picker = ActionPicker([Step(**s) for s in f.alternate])
-        form.addRow("Alternate click", picker)
-    else:
-        d.field(f, "air", "Enable Air Commands")
-        d.field(f, "corner", "Hold open palm in upper", ["Left", "Right"])
-        d.field(f, "confirm", "Finish with", ["OPEN_PALM", "PEACE"])
-        d.field(f, "threshold", "Minimum match %", (60, 98))
-        d.hint("Hold for half a second, point to trace, then confirm. Fist or Esc cancels. Relax before resuming.")
-        listing = QListWidget()
-        listing.setMinimumHeight(220)
-        form.addRow(listing)
 
-        def refresh():
-            listing.clear()
-            for cmd in f.commands:
-                listing.addItem(
-                    ("" if cmd["enabled"] else "Off  ·  ")
-                    + cmd["name"]
-                    + "    /    "
-                    + describe_step(Step(**cmd["steps"][0]))
-                )
-            listing.setCurrentRow(0)
-
-        def edit(add=False):
-            i = listing.currentRow()
-            if not add and i < 0:
-                return
-            command(d, c, f, None if add else i)
-            refresh()
-
-        refresh()
-        listing.itemDoubleClicked.connect(lambda *_: edit())
-        form.addRow(row(button("New command", lambda: edit(True)), button("Edit / Test", edit)))
-
-    def save():
-        if picker:
-            if picker.first_error() or not picker.steps():
-                return QMessageBox.warning(d, title, picker.first_error() or "Choose an action.")
-            f.alternate = [vars(s) for s in picker.steps()]
-        state.profile.features = f
+    def save(reset=False):
+        source = type(f)() if reset else f
+        for key in (
+            "smart",
+            "magnet",
+            "slowdown",
+            "prediction",
+            "highlight",
+            "bubble",
+            "strength",
+            "radius",
+            "precision",
+            "exclude",
+        ):
+            setattr(state.profile.features, key, getattr(source, key))
         state.save()
         d.accept()
 
-    d.layout_.addLayout(row(button("Cancel", d.reject), button("Save", save, "primary")))
-    d.exec()
-
-
-def tools(parent, state, c):
-    return row(
-        *(
-            button(title, lambda t=title: configure(parent, state, c, t))
-            for title in ("Air Commands", "Smart Cursor", "Two-Hand Mode")
+    d.layout_.addLayout(
+        row(
+            button("Reset to defaults", lambda: save(True)), button("Cancel", d.reject), button("Save", save, "primary")
         )
     )
+    d.exec()
 
 
 def command(parent, c, f, i):
@@ -344,6 +294,16 @@ def command(parent, c, f, i):
                     profile.features.commands.append(trial)
                 e.set_profile(profile)
                 air.configured = True
+            if air.active or air.since is not None:
+                result.setText(air.view[1])
+                pix = QPixmap(300, 142)
+                pix.fill(QColor("#222222"))
+                painter = QPainter(pix)
+                stroke(painter, [QPointF(300 * x, 142 * y) for x, y in air.view[0]])
+                painter.end()
+                preview.setPixmap(pix)
+            elif air.state == "Rejected":
+                result.setText(air.view[1])
             if air.sample is not None:
                 last = air.sample
                 air.sample = None
@@ -382,9 +342,10 @@ def command(parent, c, f, i):
     if i is not None and not cmd.get("builtin"):
         buttons.insertWidget(0, button("Delete", remove))
     d.layout_.addLayout(buttons)
-    d.exec()
+    accepted = d.exec()
     if c.purpose == "air" and c.is_active:
         c.stop()
+    return accepted
 
 
 def sources(parent, state, c, form):
