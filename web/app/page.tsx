@@ -1,6 +1,11 @@
 "use client";
-import { useEffect, useRef, useState } from "react";
-type Session = { id: string; token: string; ice?: RTCIceServer[] };
+import { useCallback, useEffect, useRef, useState } from "react";
+type Session = {
+  id: string;
+  token: string;
+  ice?: RTCIceServer[];
+  control?: boolean;
+};
 async function api(op: string, s: Session, sdp?: string) {
   const res = await fetch("/api/session", {
     method: "POST",
@@ -27,10 +32,29 @@ export default function Home() {
     session = useRef<Session | null>(null),
     peer = useRef<RTCPeerConnection | null>(null),
     stream = useRef<MediaStream | null>(null);
-  function close(message = "") {
+  const control = useRef<RTCDataChannel | null>(null),
+    reconnect = useRef<number | undefined>(undefined),
+    lens = useRef("rear"),
+    videoOff = useRef(false);
+  function send(message: string) {
+    if (control.current?.readyState === "open") control.current.send(message);
+  }
+  function stopCamera() {
+    videoOff.current = true;
+    stream.current?.getTracks().forEach((t) => t.stop());
+    stream.current = null;
+    if (video.current) video.current.srcObject = null;
+    set("Camera stopped");
+    info("");
+    send("stopped");
+  }
+  const close = useCallback((message = "") => {
     const s = session.current;
     session.current = null;
     if (s) void api("disconnect", s).catch(() => {});
+    clearTimeout(reconnect.current);
+    send("disconnect");
+    control.current = null;
     peer.current?.close();
     peer.current = null;
     stream.current?.getTracks().forEach((t) => t.stop());
@@ -40,7 +64,7 @@ export default function Home() {
     issue(message);
     info("");
     lock(false);
-  }
+  }, []);
   useEffect(() => {
     let active = true;
     async function pair() {
@@ -55,7 +79,12 @@ export default function Home() {
       set("Pairing");
       try {
         const joined = await api("join", { id, token });
-        const s = { id, token: joined.token, ice: [] };
+        const s = {
+          id,
+          token: joined.token,
+          ice: [],
+          control: hash.split(".")[2] === "v2",
+        };
         if (!active) return;
         session.current = s;
         pin(joined.code);
@@ -86,18 +115,24 @@ export default function Home() {
       }
     }
     const start = setTimeout(pair, 10);
+    const visibility = () => {
+      if (document.hidden) send("hidden");
+    };
+    document.addEventListener("visibilitychange", visibility);
     const leave = () => close();
     window.addEventListener("pagehide", leave);
     return () => {
+      document.removeEventListener("visibilitychange", visibility);
       active = false;
       clearTimeout(start);
       window.removeEventListener("pagehide", leave);
       if (session.current) leave();
     };
-  }, []);
+  }, [close]);
   async function camera(back: boolean) {
     const s = session.current;
     if (!s) return;
+    videoOff.current = false;
     lock(true);
     issue("");
     stream.current?.getTracks().forEach((t) => t.stop());
@@ -111,7 +146,7 @@ export default function Home() {
           frameRate: { ideal: 24, max: 30 },
         },
       });
-      if (session.current !== s) {
+      if (session.current !== s || videoOff.current) {
         media.getTracks().forEach((t) => t.stop());
         return;
       }
@@ -121,7 +156,15 @@ export default function Home() {
       if (sender) await sender.replaceTrack(track);
       if (video.current) video.current.srcObject = media;
       const settings = track.getSettings();
-      flip(settings.facingMode ? settings.facingMode === "environment" : back);
+      const isRear = settings.facingMode
+        ? settings.facingMode === "environment"
+        : back;
+      lens.current = isRear ? "rear" : "front";
+      flip(isRear);
+      if (sender && !videoOff.current) {
+        send(lens.current);
+        set("Streaming");
+      }
       info(settings.width + " × " + settings.height);
       if (!sender) set("Preview");
     } catch {
@@ -139,10 +182,24 @@ export default function Home() {
     try {
       const pc = new RTCPeerConnection({ iceServers: s.ice });
       peer.current = pc;
+      if (s.control) {
+        const ch = pc.createDataChannel("camera-control");
+        control.current = ch;
+        ch.onopen = () => send(lens.current);
+        ch.onmessage = ({ data }) => {
+          if (pc !== peer.current) return;
+          if (data === "stop") stopCamera();
+          if (data === "disconnect") close();
+        };
+      }
+      let started = false;
       pc.onconnectionstatechange = () => {
         if (peer.current !== pc) return;
         if (pc.connectionState === "connected") {
-          set("Streaming");
+          clearTimeout(reconnect.current);
+          set(videoOff.current ? "Camera stopped" : "Streaming");
+          if (started) return;
+          started = true;
           void api("disconnect", s).catch(() => {});
           let count = 0,
             last = performance.now();
@@ -172,7 +229,15 @@ export default function Home() {
             });
           }, 1500);
         }
-        if (["failed", "disconnected", "closed"].includes(pc.connectionState))
+        if (pc.connectionState === "disconnected") {
+          set("Reconnecting");
+          clearTimeout(reconnect.current);
+          reconnect.current = window.setTimeout(() => {
+            if (peer.current === pc && pc.connectionState !== "connected")
+              close("Connection timed out.");
+          }, 15000);
+        }
+        if (["failed", "closed"].includes(pc.connectionState))
           close("Desktop disconnected. Reconnect with a fresh QR code.");
       };
       pc.addTransceiver(stream.current.getVideoTracks()[0], {
@@ -287,6 +352,12 @@ export default function Home() {
               Switch camera
             </button>
           </>
+        )}
+        {live && <button onClick={stopCamera}>Stop Phone Camera</button>}
+        {phase === "Camera stopped" && (
+          <button disabled={busy} onClick={() => camera(rear)}>
+            Resume camera
+          </button>
         )}
         {code && <button onClick={() => close()}>Disconnect</button>}
       </article>

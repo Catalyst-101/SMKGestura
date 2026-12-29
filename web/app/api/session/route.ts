@@ -187,7 +187,13 @@ export async function POST(req: Request) {
         typeof sdp !== "string" ||
         sdp.length > 32000 ||
         !sdp.startsWith("v=0") ||
-        sdp.match(/^m=/gm)?.length !== 1 ||
+        (sdp.match(/^m=/gm)?.length !== 1 &&
+          !(
+            sdp.match(/^m=/gm)?.length === 2 &&
+            /^m=application [0-9]+ UDP\/DTLS\/SCTP webrtc-datachannel\r?$/m.test(
+              sdp,
+            )
+          )) ||
         !/^m=video /m.test(sdp) ||
         !sdp.includes("a=ice-ufrag:") ||
         !sdp.includes("a=fingerprint:") ||

@@ -1,4 +1,4 @@
-"""Download MediaPipe's hand model. This is the only step that needs a network.
+"""Download MediaPipe's hand and face models. This is the only step that needs a network.
 
 Run once during setup: python scripts/download_model.py
 """
@@ -10,10 +10,7 @@ import sys
 import urllib.request
 from pathlib import Path
 
-URL = (
-    "https://storage.googleapis.com/mediapipe-models/hand_landmarker/"
-    "hand_landmarker/float16/1/hand_landmarker.task"
-)
+URL = "https://storage.googleapis.com/mediapipe-models/hand_landmarker/hand_landmarker/float16/1/hand_landmarker.task"
 SHA256 = "fbc2a30080c3c557093b5ddfc334698132eb341044ccee322ccf8bcf3607cde1"
 DEST = Path(__file__).resolve().parent.parent / "models" / "hand_landmarker.task"
 
@@ -23,6 +20,14 @@ def sha256(path: Path) -> str:
 
 
 def main() -> int:
+    return download(URL, SHA256, DEST) or download(
+        URL.replace("hand_landmarker", "face_landmarker"),
+        "64184e229b263107bc2b804c6625db1341ff2bb731874b0bcc2fe6544e0bc9ff",
+        DEST.with_name("face_landmarker.task"),
+    )
+
+
+def download(URL, SHA256, DEST) -> int:
     if DEST.exists() and sha256(DEST) == SHA256:
         print(f"Model already present and verified: {DEST}")
         return 0

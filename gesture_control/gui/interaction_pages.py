@@ -190,9 +190,9 @@ class DualPage(Lab):
         front.addWidget(label("Primary hand"))
         front.addWidget(choose(["Right", "Left"], self.f.dominant, self.role))
         front.addStretch()
-        swap = Toggle(self.f.swap_hands, "Use only for a camera that reverses your hands")
-        swap.toggled.connect(lambda v: self.save("swap_hands", v))
-        front.addWidget(label("Swap camera labels"))
+        swap = self.swap = Toggle(False, "Swap Left and Right Hands")
+        swap.toggled.connect(self.save_swap)
+        front.addWidget(label("Swap Left and Right Hands"))
         front.addWidget(swap)
         self.body.insertWidget(1, self.config)
         self.notice = label("", "muted", wrap=True)
@@ -210,6 +210,10 @@ class DualPage(Lab):
         monitor = QVBoxLayout()
         self.count = label("Camera offline", "section")
         monitor.addWidget(self.count)
+        self.details = label("", "muted", wrap=True)
+        monitor.addWidget(button("Action diagnostics", lambda: self.details.setVisible(self.details.isHidden())))
+        monitor.addWidget(self.details)
+        self.details.hide()
         for a, b in zip(self.panels, self.scores):
             monitor.addWidget(a)
             monitor.addWidget(b)
@@ -316,11 +320,26 @@ class DualPage(Lab):
         self.reset()
         self.roles()
 
+    def save_swap(self, v):
+        key = (
+            "phone:" + self.c.phone.lens
+            if self.f.source == "Phone Camera"
+            else f"webcam:{self.state.profile.general.camera_index}"
+        )
+        self.f.camera_swaps[key] = v
+        self.state.save()
+
+    def sync_swap(self):
+        self.swap.blockSignals(True)
+        self.swap.setChecked(self.f.swap_for(self.state.profile.general.camera_index, self.c.phone.lens))
+        self.swap.blockSignals(False)
+
     def role(self, v):
         self.save("dominant", v)
         self.roles()
 
     def roles(self):
+        self.sync_swap()
         hand = self.f.dominant
         self.names = [hand + " Hand — Primary", ("Left" if hand == "Right" else "Right") + " Hand — Secondary"]
         for i, name in enumerate(self.names):
@@ -380,6 +399,7 @@ class DualPage(Lab):
             self.c.engine.controls.events.clear()
 
     def tick(self):
+        self.sync_swap()
         e = self.c.engine
         if not e or not getattr(e, "controls", None) or self.c.status != self.c.RUNNING:
             return
@@ -393,6 +413,12 @@ class DualPage(Lab):
         if not data:
             return
         a, b, pos, uncertain = data
+        wait = max(0, ctl.cooldowns.get(ctl.key, 0) - time.monotonic())
+        self.details.setText(
+            ("Simulation · " if ctl.practice else "Live · ")
+            + ctl.reason
+            + f" · Cooldown {wait:.1f}s · Last secondary {ctl.last_action or '—'}"
+        )
         self.count.setText(
             f"{sum(x[1] is not None for x in (a, b))} hands tracked" + (" · Identity uncertain" if uncertain else "")
         )
@@ -528,6 +554,15 @@ class AirPage(Lab):
         self.layout_test.addWidget(self.feedback)
         self.layout_test.addWidget(self.outcome)
         self.layout_test.addWidget(self.summary)
+        self.details = label("", "muted", wrap=True)
+        self.layout_test.addLayout(
+            row(button("Trace diagnostics", lambda: self.details.setVisible(self.details.isHidden())), self.details)
+        )
+        self.details.hide()
+        self.traces = [Trace([(0, 0)]) for _ in range(3)]
+        self.layout_test.addLayout(row(*self.traces))
+        for trace in self.traces:
+            trace.hide()
         self.header.addWidget(button("New command", lambda: self.edit(None)))
         self.refresh()
         self.body.addStretch()
@@ -568,6 +603,45 @@ class AirPage(Lab):
                 ),
                 label("Min. match"),
                 minimum,
+            )
+        )
+
+        def reset_drawing():
+            from ..motion import Features
+
+            defaults = Features()
+            for key in ("draw_gain", "draw_smooth", "draw_area", "draw_min", "draw_hold", "draw_hand", "threshold"):
+                setattr(f, key, getattr(defaults, key))
+            self.state.save()
+            self.refresh()
+
+        def spin(key, low, high, suffix):
+            box = QSpinBox()
+            box.setRange(low, high)
+            box.setSuffix(suffix)
+            box.setValue(getattr(f, key))
+            box.valueChanged.connect(lambda v: self.save(key, v))
+            return box
+
+        self.content.addLayout(
+            row(
+                label("Drawing hand"),
+                choose(["Primary", "Left", "Right"], f.draw_hand, lambda v: self.save("draw_hand", v)),
+                label("Sensitivity"),
+                spin("draw_gain", 60, 240, "%"),
+                label("Stabilization"),
+                spin("draw_smooth", 0, 95, "%"),
+            )
+        )
+        self.content.addLayout(
+            row(
+                label("Area"),
+                spin("draw_area", 30, 85, "%"),
+                label("Min. movement"),
+                spin("draw_min", 5, 50, " ‰"),
+                label("Hold"),
+                spin("draw_hold", 250, 1500, " ms"),
+                button("Reset drawing", reset_drawing),
             )
         )
         self.content.addWidget(label("Command library", "section"))
@@ -635,16 +709,28 @@ class AirPage(Lab):
             return
         air = self.c.engine.controls.air
         points, message, at = air.view
+        from ..motion import normalize
+
+        raw = [(x * air.aspect, y) for _, x, y in air.raw]
+        filtered = [(x * air.aspect, y) for x, y in points]
+        length = sum(math.dist(a, b) for a, b in zip(filtered, filtered[1:]))
+        for trace, path in zip(self.traces, (raw, filtered, normalize(filtered).tolist() if filtered else [])):
+            trace.setVisible(self.details.isVisible())
+            trace.reference = path
+            trace.update()
+        self.details.setText(
+            f"Raw {len(raw)} / filtered {len(points)} / normalized 64 · Length {length:.2f} frame heights · Similarity {air.ranks or '—'} · Threshold {self.f.threshold}% · {message}"
+        )
         if self.canvas.points is not points:
-            self.canvas.aspect = air.aspect
-            self.canvas.points = points
+            self.canvas.aspect = 1.0
+            self.canvas.points = tuple(map(tuple, air.display(points)))
             self.canvas.update()
         self.feedback.setText(
             air.state
             + "   /   "
             + (
                 message
-                if air.active or air.state == "Cooldown"
+                if air.active or air.state != "Idle"
                 else "Palm upper "
                 + self.f.corner.lower()
                 + " · Point to draw · "
@@ -661,7 +747,11 @@ class AirPage(Lab):
         self.hits += int(correct)
         self.duration += seconds
         self.outcome.setText(
-            ("Recognized" if correct else "Try again") + " · " + (name or reason) + f" · {score}% similarity"
+            ("Recognized" if correct else "Try again")
+            + " · "
+            + (name or reason)
+            + f" · {score}% similarity"
+            + (" · " + message if message and "similarity" not in message else "")
         )
         self.summary.setText(
             f"{self.attempts} attempts   /   {self.hits} correct   /   {self.attempts - self.hits} failed   /   {self.hits / self.attempts:.0%}   /   Mean draw to result {self.duration / self.attempts:.2f} s"

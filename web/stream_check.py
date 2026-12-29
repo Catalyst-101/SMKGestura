@@ -49,6 +49,16 @@ try:
         detector.detect(frame.rgb, frame.timestamp)
     finally:
         detector.close()
+    source.stop()
+    assert p.live() and p.source(cfg.capture, Features()) is source
+    source.start()
+    if p.channel:
+        time.sleep(2)
+        p.stop_camera()
+        until(lambda: p.paused and not p.deadline)
+        print("video stopped, peer retained")
+        until(p.live)
+        print("video resumed")
     print(proc.communicate(timeout=65)[0])
     assert proc.returncode == 0
     until(lambda: not p.live())

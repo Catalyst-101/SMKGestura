@@ -21,6 +21,14 @@ def endpoint():
 class Phone:
     def __init__(self):
         self.thread = None
+        self.adapter = None
+        self.paused = False
+        self.lens = "unknown"
+        self.channel = None
+        self.loop = None
+        self.deadline = 0.0
+        self.disrupted = False
+        self.switch = 0
         self.url = ""
         self.status = "Disconnected"
         self.code = ""
@@ -53,6 +61,10 @@ class Phone:
         ):
             self.status = "Enter the HTTPS address of your Connect deployment."
             return
+        self.paused = False
+        self.disrupted = False
+        self.received = 0
+        self.lens = "unknown"
         self.stop.clear()
         self.approve.clear()
         self.status = "Generating code…"
@@ -60,7 +72,49 @@ class Phone:
         self.thread = threading.Thread(target=lambda: asyncio.run(self.run(base)), daemon=True, name="Connect")
         self.thread.start()
 
+    def notify(self, message):
+        ch = self.channel
+        if ch and ch.readyState == "open" and self.loop and not self.loop.is_closed():
+
+            def send():
+                if ch.readyState == "open":
+                    ch.send(message)
+
+            self.loop.call_soon_threadsafe(send)
+            return True
+        return False
+
+    def stop_camera(self):
+        self.paused = True
+        self.deadline = time.monotonic() + 3
+        self.frame = None
+        self.status = "Stopping phone camera"
+        if not self.notify("stop"):
+            self.close()
+
+    def control(self, msg):
+        if self.stop.is_set():
+            return
+        if msg == "stopped":
+            self.paused = True
+            self.deadline = 0
+            self.status = "Paired · Camera off"
+            self.frame = None
+        elif msg in ("front", "rear") and not self.deadline:
+            self.switch += 1
+            self.lens = msg
+            self.paused = False
+            self.received = 0
+            self.frame = None
+            self.status = "Waiting for video"
+        elif msg == "disconnect":
+            self.close()
+        elif msg == "hidden" and not self.paused:
+            self.status = "Phone tab hidden · waiting"
+
     def close(self):
+        if not self.stop.is_set():
+            self.notify("disconnect")
         self.stop.set()
         self.url = self.code = ""
         with self.condition:
@@ -68,20 +122,45 @@ class Phone:
             self.condition.notify_all()
 
     def live(self):
-        return not self.stop.is_set() and self.received > 0 and time.monotonic() - self.received < 0.8
+        return (
+            not (self.stop.is_set() or self.paused or self.disrupted)
+            and self.received > 0
+            and time.monotonic() - self.received < 0.35
+        )
 
     def source(self, cfg, f):
-        return PhoneSource(self, cfg, f)
+        if self.adapter is None:
+            self.adapter = PhoneSource(self, cfg, f)
+        self.adapter.cfg, self.adapter.f = cfg, f
+        return self.adapter
 
     async def receive(self, track):
         start = time.monotonic()
         count = 0
+        waiting = start
         try:
             while not self.stop.is_set():
-                frame = await asyncio.wait_for(track.recv(), 12 if not self.received else 4)
+                try:
+                    frame = await asyncio.wait_for(track.recv(), 0.35)
+                except asyncio.TimeoutError:
+                    if self.paused:
+                        waiting = time.monotonic()
+                    elif time.monotonic() - waiting > 15:
+                        self.status = "Video timed out"
+                        return
+                    elif self.received and not self.status.startswith("Phone tab"):
+                        self.status = "Reconnecting · waiting for video"
+                    continue
+                if self.paused or self.disrupted:
+                    continue
+                waiting = time.monotonic()
                 raw = frame.to_ndarray(format="bgr24")
                 now = time.monotonic()
                 with self.condition:
+                    if self.stop.is_set():
+                        return
+                    if self.paused:
+                        continue
                     self.received = now
                     self.frame = (raw, now)
                     self.condition.notify_all()
@@ -95,6 +174,7 @@ class Phone:
             self.close()
 
     async def run(self, base):
+        self.loop = asyncio.get_running_loop()
         auth = {}
         pc = task = None
 
@@ -118,7 +198,7 @@ class Phone:
             data = await api("create")
             auth.update(id=data["id"], token=data["token"])
             self.expiry = data["expires"] / 1000
-            self.url = base + "/#" + data["id"] + "." + data["join"]
+            self.url = base + "/#" + data["id"] + "." + data["join"] + ".v2"
             self.status = "Scan the code with your phone"
             approved = False
             while not self.stop.is_set():
@@ -148,8 +228,21 @@ class Phone:
 
                 @pc.on("connectionstatechange")
                 def changed():
-                    if pc.connectionState in ("failed", "closed", "disconnected"):
+                    if pc.connectionState in ("failed", "closed"):
                         self.close()
+                    elif pc.connectionState == "disconnected":
+                        self.disrupted = True
+                        self.status = "Reconnecting · network"
+                    elif pc.connectionState == "connected":
+                        self.disrupted = False
+
+                @pc.on("datachannel")
+                def control(channel):
+                    if channel.label != "camera-control" or self.channel:
+                        channel.close()
+                        return
+                    self.channel = channel
+                    channel.on("message", self.control)
 
                 await pc.setRemoteDescription(RTCSessionDescription(sdp=state["offer"], type="offer"))
                 trans = pc.getTransceivers()
@@ -162,7 +255,11 @@ class Phone:
                 await api("answer", sdp=pc.localDescription.sdp)
                 task = asyncio.create_task(self.receive(trans[0].receiver.track))
                 while not self.stop.is_set():
+                    if self.deadline and time.monotonic() > self.deadline:
+                        self.close()
                     await asyncio.sleep(0.075)
+                if self.status == "Video timed out":
+                    final = "Video timed out · pair again"
                 if not self.received:
                     final = "No video. Check Wi-Fi and pair again."
                 break
@@ -172,6 +269,10 @@ class Phone:
             final = "Connection failed. Check the address, Wi-Fi and QR expiry."
         finally:
             self.close()
+            self.channel = None
+            self.loop = None
+            self.paused = False
+            self.deadline = 0
             self.received = self.expiry = 0
             self.status = final
             if task:
@@ -193,7 +294,7 @@ class PhoneSource:
         self.f = f
 
     def start(self):
-        if not self.live():
+        if not self.live() and not (self.phone.active and self.phone.received and not self.phone.paused):
             raise RuntimeError("Start streaming in Settings → Connect Phone first.")
         return self
 
@@ -208,6 +309,10 @@ class PhoneSource:
             if not p.frame:
                 p.condition.wait(timeout)
             if not self.live():
+                if p.active and not p.stop.is_set() and not p.paused:
+                    return None
+                if p.paused:
+                    raise RuntimeError("Camera stopped. Resume on your phone before starting tracking.")
                 raise RuntimeError("Phone video interrupted. Reconnect in Settings.")
             if not p.frame:
                 return None
@@ -219,4 +324,6 @@ class PhoneSource:
         return Frame(*preprocess(raw, self.f.mirror, self.cfg.processing_scale), t)
 
     def stop(self):
-        self.phone.close()
+        # The controller owns the authorized peer. Drop only this consumer's backlog.
+        with self.phone.condition:
+            self.phone.frame = None

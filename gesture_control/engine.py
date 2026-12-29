@@ -72,6 +72,16 @@ class GestureEngine:
 
         self.controls = Controls(self)
         self.source = None
+        self.screen = None
+        self.gaze = None
+        self.scene = None
+        self.instrument = False
+        self.instrument_frame = None
+        self.hand_ms = self.face_ms = None
+        self.lens = "unknown"
+        self.rates = ""
+        self.evaluation = ""
+        self.selection = None
         self.recognizer = GestureRecognizer(cfg.recognizer)
         self.overlay = Overlay(cfg.ui, cfg.pointer, debug=debug)
         self.matcher = CustomMatcher([])
@@ -168,9 +178,18 @@ class GestureEngine:
         on_started: Callable[[], None] | None = None,
     ) -> RunSummary:
         """Runs until stop is set. on_frame gets the annotated picture, or None without preview."""
-        if self.profile.features.dual:
+        if self.profile.features.dual or self.screen or self.instrument:
             self.cfg.detection.num_hands = 2
-        detector = HandDetector(self.cfg.detection, self.cfg.filters)
+        playing = False
+        source_id = None
+        from .gaze import MODES, Face, Gaze, context, features
+
+        if self.screen and self.profile.gaze.get("mode") in MODES[1:]:
+            self.gaze = Gaze(self.profile.gaze, self.screen)
+        g = self.gaze
+        face = None
+        detector = None if g and g.eye else HandDetector(self.cfg.detection, self.cfg.filters)
+        ticks = deque(maxlen=45)
         if hasattr(detector, "mirror"):
             detector.mirror = self.source.f.mirror if self.source else self.cfg.capture.mirror
         camera: CameraStream | None = None
@@ -186,6 +205,8 @@ class GestureEngine:
         try:
             if self.profile.features.source == "Phone Camera" and not self.source:
                 raise RuntimeError("Connect a phone in Settings first.")
+            if g:
+                face = Face()
             camera = (self.source or CameraStream(self.cfg.capture)).start()
             if on_started is not None:
                 on_started()
@@ -209,7 +230,30 @@ class GestureEngine:
                     # A pause pressed during sampling takes effect once sampling ends.
                     if self._paused_for_sampling:
                         self._paused_before_sampling = True
+                lens = getattr(getattr(self.source, "phone", None), "lens", "unknown")
+                change = (
+                    lens,
+                    getattr(getattr(self.source, "phone", None), "switch", 0),
+                    self.profile.features.dominant,
+                    self.profile.features.swap_for(self.cfg.capture.camera_index, lens),
+                )
+                if playing != self.instrument or (source_id and change != source_id):
+                    self.mapper.set_paused(self.mapper.paused, now)
+                    self.tools.stop(now)
+                    self.controls.reset()
+                    self.recognizer.reset()
+                    self.instrument_frame = None
+                    if detector and hasattr(detector, "history"):
+                        detector.history.clear()
+                    if g:
+                        g.reset()
+                    playing = self.instrument
+                self.lens = lens
+                self.source_id = source_id = change
                 if frame is None:
+                    self.instrument_frame = self.scene = None
+                    if g:
+                        g.reset()
                     self.controls.reset()
                     self.mapper.set_paused(self.mapper.paused, now)
                     if self.ink:
@@ -230,13 +274,78 @@ class GestureEngine:
                 self._handle_sampling(frame.timestamp)
 
                 # On skipped frames the HUD simply keeps showing the previous result.
+                ink_on = self.ink and self.ink.active
                 if frames % self.cfg.detection.detect_every_n == 0:
                     t0 = time.perf_counter()
-                    if self.profile.features.dual:
+                    suspended = (
+                        self.mapper.paused or self.inhibit or self.toggle_pause.is_set() or self.sampler is not None
+                    )
+                    if g:
+                        self.mapper.gaze_anchor = None
+                        if suspended or ink_on or playing:
+                            g.reset()
+                        else:
+                            mirror = self.source.f.mirror if self.source else self.cfg.capture.mirror
+                            key = context(self.profile, self.screen, frame.rgb.shape, mirror)
+                            if self.source:
+                                key.append(lens)
+                            g.points = face.read(frame.rgb, frame.timestamp)
+                            self.face_ms = (time.perf_counter() - t0) * 1000
+
+                            g.observe(features(g.points) if g.points is not None else None, frame.timestamp, key)
+                    hands = playing or not (g and g.eye) or ink_on
+                    if hands and detector is None:
+                        detector = HandDetector(self.cfg.detection, self.cfg.filters)
+                        detector.mirror = self.source.f.mirror if self.source else self.cfg.capture.mirror
+                    if detector:
                         detector.dominant = self.profile.features.dominant
-                        detector.swap = self.profile.features.swap_hands
-                    hand = detector.detect(frame.rgb, frame.timestamp)
+                        detector.swap = change[-1]
+                    begin = time.perf_counter()
+                    hand = detector.detect(frame.rgb, frame.timestamp) if hands else None
+                    self.hand_ms = (time.perf_counter() - begin) * 1000 if hands else None
+                    other = (
+                        getattr(detector, "secondary", None) if hands and self.cfg.detection.num_hands == 2 else None
+                    )
+                    self.scene = (frame.timestamp, hand, other)
+                    if not self.profile.features.dual and not playing and not hand:
+                        hand = other
+                    ticks.append(
+                        (
+                            time.monotonic(),
+                            int(bool(hands)),
+                            int(bool(g and not playing and not suspended and not ink_on)),
+                        )
+                    )
+                    if len(ticks) > 1:
+                        dt = max(0.001, ticks[-1][0] - ticks[0][0])
+                        hr, fr = [(sum(v[i] for v in ticks) - ticks[0][i]) / dt for i in (1, 2)]
+                        camera_rate = getattr(camera, "input_fps", None)
+                        rate = (
+                            f"Camera {camera_rate:.1f}"
+                            if isinstance(camera_rate, (int, float)) and camera_rate > 0
+                            else f"Processed {(len(ticks) - 1) / dt:.1f}"
+                        )
+                        self.rates = f"{rate} fps · Hand {hr:.1f} · Face {fr:.1f} · {(ticks[-1][0] - t0) * 1000:.0f} ms · Queue drops {getattr(camera, 'dropped', '—')}"
+                        if self.hand_ms is not None:
+                            self.rates += f" · Hands {self.hand_ms:.1f} ms"
+                        if g and not playing and not suspended and not ink_on:
+                            self.rates += f" · Face {self.face_ms:.1f} ms"
                     inference_ms.append((time.perf_counter() - t0) * 1000.0)
+                    if playing or self.instrument:
+                        self.tools.open.clear()
+                        self.tools.request = None
+                        self.latest = None
+                        self.instrument_frame = None
+                        if (
+                            playing
+                            and self.instrument
+                            and not suspended
+                            and not self.toggle_pause.is_set()
+                            and not stop.is_set()
+                            and (not self.source or self.source.live())
+                        ):
+                            self.instrument_frame = (frame.timestamp, hand, other, frame.bgr)
+                        continue
                     if hand is not None:
                         hand_frames += 1
                         last_hand_at = frame.timestamp
@@ -251,14 +360,31 @@ class GestureEngine:
                             self.recognizer.reset()
                             filters_cleared = True
                     tools = self.tools
-                    self.controls.secondary = getattr(detector, "secondary", None)
+                    self.controls.secondary = other if self.profile.features.dual else None
+                    self.controls.drawing_pair = self.scene[1:]
                     self.controls.uncertain = getattr(detector, "uncertain", False)
                     if self.source and not self.source.live():
-                        raise RuntimeError("Phone stream interrupted. Reconnect in Settings.")
+                        self.mapper.set_paused(self.mapper.paused, now)
+                        self.controls.reset()
+                        self.tools.stop(now)
+                        self.latest = self.scene = None
+                        if g:
+                            g.reset()
+                        continue
                     if stop.is_set():
                         break
+                    if g and time.monotonic() - frame.timestamp > 0.32:
+                        g.reset()
+                        self.controls.reset()
+                        self.mapper.set_paused(self.mapper.paused, now)
+                        self.latest = None
+                        continue
+                    if self.instrument:
+                        continue
                     if self.ink and self.ink.route(self, hand, reading, frame.timestamp):
                         self.controls.reset()
+                        if g:
+                            g.reset()
                         consumed = True
                     elif self.mapper.paused or self.inhibit or self.toggle_pause.is_set() or self.sampler is not None:
                         self.controls.reset()
@@ -266,9 +392,21 @@ class GestureEngine:
                             tools.stop(now)
                         tools.request = None
                         consumed = self.toggle_pause.is_set()
-                    elif self.controls.route(reading, hand, frame.timestamp):
+                    elif g and g.eye:
+                        if not self.evaluation:
+                            g.drive(self)
                         consumed = True
-                    elif self.controls.lab:
+                    elif self.controls.route(reading, hand, frame.timestamp):
+                        if g:
+                            g.reset()
+                        consumed = True
+                    elif (
+                        g
+                        and not (tools.active or tools.sequence.path or tools.open.is_set() or tools.request)
+                        and g.hybrid(self, reading, frame.timestamp)
+                    ):
+                        consumed = True
+                    elif self.controls.lab and self.controls.lab != "dual":
                         consumed = False
                     elif self.mapper.mode is Mode.IDLE:
                         consumed = tools.update(reading, self.ready, frame.timestamp, hand.aspect if hand else 1)
@@ -277,13 +415,17 @@ class GestureEngine:
                         tools.request = None
                         consumed = False
                     # The wheel or a macro used this pose, so it must not trigger a normal gesture too.
-                    if consumed or self.inhibit or self.sampler is not None:
+                    if self.instrument or consumed or self.inhibit or self.sampler is not None:
                         self.mapper.stabilizer.reset()
                         self.mapper.swipe.reset()
                         status = self.mapper._status()
                     else:
                         status = self.mapper.update(reading, frame.timestamp)
+                    if self.evaluation and status.mouse_down and not self.controls.was_down and status.cursor:
+                        self.selection = (frame.timestamp, status.cursor)
                     self.controls.report(hand, reading, status, frame.timestamp)
+                    if g:
+                        self.controls.status = "Paused" if self.mapper.paused else g.status or g.sample.reason
                     self.latest = (
                         frame.timestamp,
                         hand.world.copy() if hand else None,
@@ -298,24 +440,29 @@ class GestureEngine:
                 latest_ms = inference_ms[-1] if inference_ms else 0.0
                 image = None
                 if self.preview_enabled:
-                    if self.compact_preview:
+                    if self.compact_preview and (not g or not g.eye or ink_on):
                         self.overlay.draw_compact(frame.bgr, hand, status)
-                    else:
+                    elif not g or not g.eye or ink_on:
                         self.overlay.draw(frame.bgr, hand, reading, status, HudStats(fps, latest_ms), now)
                     if self.profile.features.dual:
                         self.controls.draw(frame.bgr, hand)
+                    if g and g.sample.t:
+                        g.draw(frame.bgr, frame.rgb.shape)
                     image = frame.bgr
                 position = self._screen_position(reading, status)
                 on_frame(image, EngineStats(fps, latest_ms, hand is not None, status, position))
         finally:
             # Runs on any exit, so a held mouse button is never left pressed.
-            self.latest = None
+            self.latest = self.scene = self.instrument_frame = None
             self.tools.stop(time.monotonic())
             self.mapper.close(time.monotonic())
             if camera is not None:
                 camera.stop()
             self.controls.assist.close()
-            detector.close()
+            if face:
+                face.close()
+            if detector:
+                detector.close()
 
         final_fps = 0.0
         if len(frame_times) > 1:

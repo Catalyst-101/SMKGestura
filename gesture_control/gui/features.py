@@ -31,6 +31,7 @@ def stroke(p, points):
     p.setPen(QPen(QColor("#b8f34b"), 5, Qt.SolidLine, Qt.RoundCap, Qt.RoundJoin))
     if points:
         p.drawPolyline(QPolygonF(points))
+        p.drawEllipse(points[0], 4, 4)
         p.drawEllipse(points[-1], 7, 7)
 
 
@@ -53,7 +54,17 @@ class Feedback(QWidget):
         path, self.message, at = c.air.view
         self.opacity = max(0, min(1, (at + 1.65 - time.monotonic()) * 2)) if at else 1
         target = c.assist.target if c.assist.settings.highlight else None
-        if not target and (not self.message or not self.opacity):
+        g = getattr(getattr(c, "e", None), "gaze", None)
+        self.gaze = None
+        if g and g.status != "Suspended" and time.monotonic() - g.sample.t < 0.3:
+            if g.o["smart"]:
+                target = c.assist.target if g.o["highlight"] else None
+            pos = (g.aim or g.sample.pos) if g.eye else g.proposal
+            if pos and (
+                g.o["indicator"] or g.o["scroll"] or g.dwell.progress or g.o["detail"] or (not g.eye and g.o["pinch"])
+            ):
+                self.gaze = (g, pos)
+        if not self.gaze and not target and (not self.message or not self.opacity):
             return self.hide()
         screen = QApplication.primaryScreen()
         self.ring = None
@@ -77,13 +88,37 @@ class Feedback(QWidget):
             self.box = QRectF(
                 (left - origin.x()) / scale, (u - origin.y()) / scale, (r - left) / scale, (b - u) / scale
             )
+        if self.gaze:
+            screen = next((s for s in QApplication.screens() if s.name() == g.screen[4]), screen)
         self.setGeometry(screen.geometry())
-        self.points = [QPointF(x * self.width(), y * self.height()) for x, y in path]
+        side = min(self.width(), self.height()) * c.e.profile.features.draw_area / 100
+        self.area = QRectF((self.width() - side) / 2, (self.height() - side) / 2, side, side)
+        self.points = [QPointF(self.area.left() + side * x, self.area.top() + side * y) for x, y in c.air.display(path)]
+        self.drawing = c.air.active
         self.show()
         self.update()
 
     def paintEvent(self, event):
         p = QPainter(self)
+        if self.gaze:
+            from .gaze_page import ring
+
+            g, pos = self.gaze
+            ratio = g.screen[5]
+            if g.status == "Target uncertain":
+                box = QRectF((self.width() - 260) / 2, 32, 260, 34)
+                p.fillRect(box, QColor("#171717"))
+                p.setPen(QColor("#F5F5F5"))
+                p.drawText(box, Qt.AlignCenter, "Target uncertain · hold steady")
+            p.setRenderHint(QPainter.Antialiasing)
+            ring(p, QPointF(pos[0] / ratio, pos[1] / ratio), g.dwell.progress, 14 if g.eye else 26)
+            if g.o["detail"] and g.sample.raw:
+                p.setPen(QPen(QColor("#53bfff"), 2))
+                p.drawEllipse(QPointF(*(x / ratio for x in g.sample.raw)), 8, 8)
+            if g.eye and g.o["scroll"]:
+                for y in (0, self.height() * (1 - g.o["zone"] / 100)):
+                    p.setPen(QPen(QColor("#b8f34b" if g.zone else "#808080"), 2))
+                    p.drawRect(QRectF(self.width() / 3, y, self.width() / 3, self.height() * g.o["zone"] / 100))
         if self.box:
             p.setPen(QPen(QColor("#b8f34b"), 3))
             p.drawRect(self.box)
@@ -93,8 +128,13 @@ class Feedback(QWidget):
                 p.drawEllipse(center, radius, radius)
         if self.message:
             p.setOpacity(self.opacity)
+            if self.drawing:
+                p.fillRect(self.area, QColor(20, 20, 20, 64))
+                p.setPen(QPen(QColor("#b8f34b"), 1, Qt.DashLine))
+                p.drawRect(self.area)
             stroke(p, self.points)
-            box = QRectF((self.width() - 380) / 2, 28, 380, 40)
+            width = min(self.width() - 20, max(380, p.fontMetrics().horizontalAdvance(self.message) + 42))
+            box = QRectF((self.width() - width) / 2, 28, width, 40)
             p.fillRect(box, QColor("#171717"))
             p.setPen(QColor("#b8f34b"))
             p.drawText(box, Qt.AlignCenter, self.message)
@@ -299,7 +339,7 @@ def command(parent, c, f, i):
                 pix = QPixmap(300, 142)
                 pix.fill(QColor("#222222"))
                 painter = QPainter(pix)
-                stroke(painter, [QPointF(300 * x, 142 * y) for x, y in air.view[0]])
+                stroke(painter, [QPointF(79 + 142 * x, 142 * y) for x, y in air.display(air.view[0])])
                 painter.end()
                 preview.setPixmap(pix)
             elif air.state == "Rejected":
@@ -351,7 +391,6 @@ def command(parent, c, f, i):
 def sources(parent, state, c, form):
     def change(value):
         c.stop()
-        c.phone.close()
         state.profile.features.source = value
         if value != "Phone Camera":
             parent.camera.setValue(1 if value == "External Webcam" else 0)
@@ -364,7 +403,7 @@ def sources(parent, state, c, form):
     def sync():
         phone = selector.currentText() == "Phone Camera"
         parent.camera.setEnabled(not phone)
-        connect.setVisible(phone)
+        connect.setVisible(phone or c.phone.active)
 
     form.addRow("Camera source", selector)
     form.addRow(connect)
@@ -408,14 +447,18 @@ def pair(parent, state, c):
         state.save()
         p.start(f.endpoint)
 
-    def disconnect():
-        if c.is_active:
+    def stop_video(disconnect=False):
+        if c.is_active and f.source == "Phone Camera":
             c.stop()
-        p.close()
+        if disconnect:
+            p.close()
+        else:
+            p.stop_camera()
 
     start = button("Generate new QR code", generate)
-    stop = button("Disconnect", disconnect)
-    d.form.addRow(row(start, stop))
+    stop = button("Disconnect Phone", lambda: stop_video(True))
+    camera_off = button("Stop Phone Camera", stop_video)
+    d.form.addRow(row(start, camera_off, stop))
     d.form.addRow("Connect address", address)
     mirror = d.field(f, "mirror", "Mirror input")
     mirror.toggled.connect(lambda _: state.save())
@@ -439,12 +482,15 @@ def pair(parent, state, c):
             + "  "
             + p.code
             + ("  ·  " + str(max(0, int(p.expiry - time.time()))) + " s" if p.expiry and not p.received else "")
-            + ("  ·  " + p.stats + ("  ·  Live" if p.live() else "  ·  Stalled") if p.received else "")
+            + ("  ·  " + p.stats + ("  ·  Live" if p.live() else "  ·  Stalled") if p.received and not p.paused else "")
         )
         approve.setVisible(bool(p.code))
         start.setText("Generate new QR code" if old else "Generate QR code")
         start.setEnabled(not p.active)
         stop.setEnabled(p.active)
+        camera_off.setEnabled(p.active and bool(p.received) and not p.paused)
+        mirror.setEnabled(not c.is_active)
+        rotation.setEnabled(not c.is_active)
         address.setEnabled(not p.active)
 
     d.timer.timeout.connect(tick)
@@ -452,5 +498,4 @@ def pair(parent, state, c):
     tick()
     d.layout_.addWidget(button("Done", d.accept))
     d.exec()
-    if not p.live():
-        p.close()
+    # Pairing and video are owned by EngineController, independently of this panel.

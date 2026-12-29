@@ -291,6 +291,8 @@ class PracticePage(Page):
     def _toggle_practice_camera(self) -> None:
         if self.controller.is_active:
             self.controller.stop()
+        elif self.state.profile.gaze.get("mode", "Hand Mode") != "Hand Mode":
+            self.controller.start(practice=True, purpose="hand_practice")
         else:
             self.controller.start(practice=True)
 

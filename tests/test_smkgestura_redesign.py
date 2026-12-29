@@ -115,7 +115,11 @@ def test_horizontal_navigation_and_contextual_tools(env):
         assert env.window.stack.currentWidget() is page
         assert env.window.nav_buttons[name].isChecked()
 
-    for name, page in (("Calibration", env.window.calibration), ("Permissions", env.window.permissions), ("Gesture Guide", env.window.guide)):
+    for name, page in (
+        ("Calibration", env.window.calibration),
+        ("Permissions", env.window.permissions),
+        ("Gesture Guide", env.window.guide),
+    ):
         action = next(a for a in env.window.tools_button.menu().actions() if a.text() == name)
         action.trigger()
         assert env.window.stack.currentWidget() is page
@@ -149,7 +153,9 @@ def test_gesture_practice_opens_safe_training_page(env):
 def test_gestures_search_filter_and_undo_delete(env):
     page = env.window.gestures
     env.state.profile.custom.append(CustomGesture("custom:u1", "Salute", [0.0], 0.9))
-    env.state.profile.apps.append(ConnectedApp("Notes", "notepad.exe", overrides={"custom:u1": [Step(HOTKEY, "ctrl+s")]}))
+    env.state.profile.apps.append(
+        ConnectedApp("Notes", "notepad.exe", overrides={"custom:u1": [Step(HOTKEY, "ctrl+s")]})
+    )
     env.state.save()
 
     page.search_input.setText("Salute")
@@ -235,8 +241,14 @@ def test_license_and_guide_without_about_page(env):
     env.window.guide.search_edit.setText("Volume")
     assert env.window.guide.list_widget.count() >= 1
 
-    # Ensure eye tracking stays completely isolated outside gesture_control
+    # Face inference is opt-in and only the integrated gaze module opens the model.
+    from gesture_control.gaze import settings
+
+    assert settings(env.state.profile.gaze)["mode"] == "Hand Mode"
+    assert "Eye Gaze" in env.window.nav_buttons
+    assert "Eye Control Mouse Contributors" in (ROOT / "EYE_CONTROL_MOUSE_LICENSE.txt").read_text(encoding="utf8")
     for py_file in Path(ROOT / "gesture_control").rglob("*.py"):
         content = py_file.read_text(encoding="utf-8")
-        assert "face_landmarker" not in content
+        if py_file.name != "gaze.py":
+            assert "face_landmarker" not in content
         assert "eye_tracking_test" not in content

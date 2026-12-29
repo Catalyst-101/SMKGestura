@@ -136,7 +136,13 @@ class MainWindow(QMainWindow):
         from .interaction_pages import AirPage, DualPage
 
         self.dual = DualPage(state, controller)
+        from .strings_page import StringsPage
+
+        self.strings = StringsPage(controller)
         self.air = AirPage(state, controller)
+        from .gaze_page import GazePage
+
+        self.gaze = GazePage(state, controller)
         self.apps = AppsPage(state, controller)
         self.practice = PracticePage(state, controller)
         self.calibration = CalibrationPage(state, controller)
@@ -158,7 +164,9 @@ class MainWindow(QMainWindow):
             ("Workspace", "workspace", "Live camera and control", self.dashboard),
             ("Gestures", "gestures", "Gesture library and mappings", self.gestures),
             ("Two-Hand Mode", "dual", "Hand roles and combined practice", self.dual),
+            ("Eye Gaze", "eye", "Calibration and gaze assistance", self.gaze),
             ("Air Commands", "air", "Motion library and safe testing", self.air),
+            ("Air Strings", "strings", "Create and play a virtual instrument", self.strings),
             ("Command Wheel", "wheel", "Radial actions", self.wheel),
             ("Macro Studio", "studio", "Gesture sequences", self.studio),
             ("Applications", "apps", "Application profiles", self.apps),
@@ -238,17 +246,58 @@ class MainWindow(QMainWindow):
 
     def sync_tools(self):
         c = self.controller
+        phone = c.phone
+        notice = (
+            (
+                "Phone off · paired"
+                if phone.paused and not phone.deadline
+                else "Phone live"
+                if phone.live()
+                else phone.status
+            )
+            if phone.active
+            else ""
+        )
+        if notice != getattr(self, "phone_notice", ""):
+            self.phone_notice = notice
+            if not notice:
+                self._on_state(c.status)
+        if notice:
+            self.topbar_camera_badge.set_status(notice[:29], "success" if phone.live() else "info", "camera")
+            if not c.is_active:
+                self.status_text.setText(notice + " · Tracking stopped · Settings → Connect Phone")
         e = c.engine if c.status == c.RUNNING else None
+        if getattr(e, "gaze", None) and not any(
+            (
+                s.geometry().x(),
+                s.geometry().y(),
+                round(s.geometry().width() * s.devicePixelRatio()),
+                round(s.geometry().height() * s.devicePixelRatio()),
+                s.name(),
+                s.devicePixelRatio(),
+            )
+            == e.screen
+            for s in self.screen().virtualSiblings()
+        ):
+            c.stop()
+            self.status_text.setText("Display changed · restart and recalibrate gaze")
+            self.feedback.hide()
+            return
         self.feedback.sync(getattr(e, "controls", None) if not c.practice else None)
         tools = getattr(e, "tools", None)
         hand = self.dashboard.spatial.hand
         sample = getattr(e, "latest", None)
         live = sample and time.monotonic() - sample[0] < 0.6
         points = sample[1] if live else None
-        if hand.points is not points:
-            hand.points = points
-            if hand.isVisible():
-                hand.update()
+        hand.update_scene(getattr(e, "scene", None), points, time.monotonic())
+        if getattr(e, "instrument", False):
+            self.feedback.hide()
+            self.dial.hide()
+            self.topbar_tracking_badge.set_status("Paused" if e.mapper.paused else "Air Strings", "info")
+            self.status_text.setText(
+                "Air Strings · Paused" if e.mapper.paused else "Air Strings · Desktop actions suspended"
+            )
+            return
         if c.ink.active:
             self.dial.hide()
             self.status_text.setText("Annotation active  ·  " + self.annotation.btn.toolTip())
@@ -314,7 +363,12 @@ class MainWindow(QMainWindow):
                 self.studio.status.setText(note)
         if not mode and not tools.locked and time.monotonic() > self.note_until:
             note = ""
-        if getattr(e, "controls", None) and e.profile.features.dual and not note and not mode:
+        if (
+            getattr(e, "controls", None)
+            and (e.profile.features.dual or getattr(e, "gaze", None))
+            and not note
+            and not mode
+        ):
             self.status_text.setText(("Practice  /  " if c.practice else "") + e.controls.status)
             return
         if not note and not mode:
@@ -341,7 +395,11 @@ class MainWindow(QMainWindow):
         self._nav_meta.append((nav, name, icon_name, subtitle, page))
 
     def _select_page(self, name: str, subtitle: str, page: QWidget) -> None:
-        if page in (self.practice, self.calibration) and self.controller.is_active and not self.controller.practice:
+        if (
+            page in (self.practice, self.calibration)
+            and self.controller.is_active
+            and (not self.controller.practice or getattr(self.controller.engine, "gaze", None))
+        ):
             self.controller.stop()
         self.stack.setCurrentWidget(page)
         for nav, _, _, _, target in self._nav_meta:
@@ -354,9 +412,24 @@ class MainWindow(QMainWindow):
 
     def resizeEvent(self, event) -> None:
         super().resizeEvent(event)
-        compact = self.width() < 1060
+        compact = self.width() < 1210
         for nav, name, _, _, _ in self._nav_meta:
-            nav.setText("" if compact else {"Gestures": "Gesture Lab", "Command Wheel": "Automation"}.get(name, name))
+            nav.setText(
+                (
+                    ""
+                    if self.width() < 980
+                    else {
+                        "Two-Hand Mode": "Hands",
+                        "Eye Gaze": "Gaze",
+                        "Air Commands": "Draw",
+                        "Air Strings": "Strings" if self.width() < 1050 else "Air Strings",
+                        "Command Wheel": "Wheel",
+                        "Applications": "Apps",
+                    }.get(name, name)
+                )
+                if compact
+                else {"Gestures": "Gesture Lab", "Command Wheel": "Automation"}.get(name, name)
+            )
             nav.setAccessibleName(name)
             nav.setMinimumWidth(42 if compact else 0)
         self.tools_button.setText("" if compact else "Tools")
@@ -511,6 +584,8 @@ class MainWindow(QMainWindow):
                     QSystemTrayIcon.Information,
                 )
             return
+        if self.strings.active:
+            self.strings.leave()
         self.feedback.close()
         self.annotation.shutdown()
         self.mini_view.unpin()

@@ -34,7 +34,13 @@ const { chromium } = require("playwright");
             v.srcObject.getAudioTracks().length,
           ]),
       );
-      await page.waitForTimeout(3700);
+      await click("Switch camera");
+      await page
+        .getByText("Camera stopped", { exact: true })
+        .waitFor({ timeout: 15000 });
+      await click("Resume camera");
+      await page.getByText("Streaming", { exact: true }).waitFor();
+      await page.waitForTimeout(2700);
       await click("Disconnect");
       console.log(
         "stopped",

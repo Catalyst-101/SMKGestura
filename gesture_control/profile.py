@@ -36,7 +36,9 @@ class PermissionInfo:
 # Anything a ready-to-use gesture needs starts on. The rest start off and are offered the
 # first time a step needs them.
 PERMISSIONS = {
-    "camera": PermissionInfo("Camera", "See your hand through the webcam. Frames are never saved.", True),
+    "camera": PermissionInfo(
+        "Camera", "See hands and, in gaze modes, eyes through the camera. Frames are never saved.", True
+    ),
     "keyboard": PermissionInfo("Keyboard shortcuts", "Press media keys and shortcuts.", True),
     "mouse": PermissionInfo("Mouse control", "Move the cursor and click in air mouse mode.", True),
     "volume": PermissionInfo("System volume", "Change the volume with the pinch gesture.", True),
@@ -152,6 +154,7 @@ def default_bindings(actions: ActionConfig | None = None) -> dict[str, Binding]:
 
 @dataclass
 class Profile:
+    gaze: dict = field(default_factory=dict)
     features: motion.Features = field(default_factory=motion.Features)
     annotation: Options = field(default_factory=Options)
     permissions: dict[str, bool] = field(
@@ -256,6 +259,10 @@ def _steps_from(data: list) -> list[Step]:
 
 def profile_from_dict(data: dict) -> Profile:
     profile = Profile()
+    from .gaze import settings
+
+    if data.get("gaze"):
+        profile.gaze = settings(data["gaze"])
     profile.features = motion.load(data.get("features"))
     profile.annotation = options(data.get("annotation"))
     for key, value in data.get("permissions", {}).items():

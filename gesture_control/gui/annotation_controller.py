@@ -159,7 +159,7 @@ class AnnotationController(QObject):
         QTimer.singleShot(1550, self.toast.hide)
 
     def toggle(self):
-        if self.busy or self.capturing or QApplication.activeModalWidget():
+        if getattr(self.c, "strings_active", False) or self.busy or self.capturing or QApplication.activeModalWidget():
             return
         if self.canvas:
             self.close()

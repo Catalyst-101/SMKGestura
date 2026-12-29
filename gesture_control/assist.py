@@ -1,6 +1,7 @@
 """Foreground-only geometry cache and cursor transfer function. Physical pixels."""
 
 import ctypes
+import math
 import sys
 import threading
 import time
@@ -32,10 +33,11 @@ def scan(u, hwnd):
             x, y = r.left + w // 2, r.top + h // 2
             try:
                 p, valid = e.GetClickablePoint()
-                if valid:
-                    x, y = p.x, p.y
+                if not valid:
+                    continue
+                x, y = p.x, p.y
             except Exception:
-                pass
+                continue
             if r.left <= x < r.right and r.top <= y < r.bottom:
                 yield (r.left, r.top, r.right, r.bottom, x, y)
         except Exception:
@@ -84,6 +86,7 @@ class Assist:
         self.allowed = False
 
     def reset(self):
+        self.candidate = None
         self.target = self.prev = self.out = None
         self.velocity = np.zeros(2)
         self.last = 0
@@ -96,6 +99,44 @@ class Assist:
             self.cache.stop.set()
         self.cache = None
         self.reset()
+
+    def gaze(self, point, t, options, error=0):
+        if sys.platform != "win32":
+            return point, False
+        if not self.cache:
+            self.cache = Cache()
+        return self.gaze_targets(point, t, options, self.cache.get(), error)
+
+    def gaze_targets(self, point, t, o, items, error=0):
+        # Score screen rectangles, but attract only to a valid UIA clickable point.
+        radius = o["attraction"]
+        margin = 4 + o["lock_strength"] * 0.10 + min(12, error * 0.06)
+        ranks = []
+        for item in items:
+            left, u, r, b, x, y = item
+            d = math.hypot(max(left - point[0], point[0] - r, 0), max(u - point[1], point[1] - b, 0))
+            distance = math.dist(point, (x, y))
+            if d > radius or distance > radius * 1.6 or not (left <= x < r and u <= y < b):
+                continue
+            rank = d + 0.24 * distance + 0.035 * min(r - left, b - u)
+            ranks.append((rank - (margin if self.target == item else 0), item))
+        ranks.sort()
+        self.prev = point
+        ambiguous = len(ranks) > 1 and ranks[1][0] - ranks[0][0] < margin * 0.65
+        candidate = ranks[0][1] if ranks and not ambiguous else None
+        if candidate != getattr(self, "candidate", None):
+            self.candidate = candidate
+            self.candidate_since = t
+            self.target = None
+        if candidate is None:
+            self.target = None
+            return point, ambiguous
+        if t - self.candidate_since < 0.10 + o["lock_strength"] * 0.0015:
+            return point, True
+        self.target = candidate
+        left, u, r, b, x, y = candidate
+        strength = o["pull"] / 100
+        return point + strength * (np.array([x, y]) - point), False
 
     def apply(self, p, t, down):
         f = self.settings

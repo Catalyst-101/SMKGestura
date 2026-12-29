@@ -9,7 +9,7 @@ circle = np.column_stack((np.cos(angle), np.sin(angle))).tolist()
 DEFAULTS = {
     "Clockwise": (circle, "hotkey", "f5"),
     "Anticlockwise": (circle[::-1], "hotkey", "ctrl+z"),
-    "Z": ([(0, 0), (1, 0), (0, 1), (1, 1)], "hotkey", "alt+space,n"),
+    "Z": ([(0, 0), (1, 0), (0, 1), (1, 1)], "system", "minimize_window"),
     "S": (
         [
             (1, 0.1),
@@ -88,6 +88,12 @@ SECONDARY = {
 
 @dataclass
 class Features:
+    draw_gain: int = 140
+    draw_smooth: int = 45
+    draw_area: int = 60
+    draw_min: int = 16
+    draw_hold: int = 550
+    draw_hand: str = "Primary"
     air: bool = False
     corner: str = "Left"
     confirm: str = "OPEN_PALM"
@@ -104,6 +110,14 @@ class Features:
     precision: int = 45
     exclude: str = ""
     swap_hands: bool = False
+    camera_swaps: dict = field(default_factory=dict)
+
+    def swap_for(self, index, lens="unknown"):
+        phone = self.source == "Phone Camera"
+        key = "phone:" + lens if phone else f"webcam:{index}"
+        value = self.camera_swaps.get(key, self.camera_swaps.get("phone:unknown", True) if phone else self.swap_hands)
+        return value is True
+
     shortcut: str = "ctrl+z"
     dual: bool = False
     dominant: str = "Right"
@@ -142,8 +156,22 @@ def load(data):
         value = data.get(key.name)
         if type(value) is type(getattr(f, key.name)):
             setattr(f, key.name, value)
+    for key, lo, hi in (
+        ("draw_gain", 60, 240),
+        ("draw_smooth", 0, 95),
+        ("draw_min", 5, 50),
+        ("draw_area", 30, 85),
+        ("draw_hold", 250, 1500),
+    ):
+        setattr(f, key, max(lo, min(hi, getattr(f, key))))
+    if f.draw_hand not in ("Left", "Right", "Primary"):
+        f.draw_hand = "Primary"
     f.secondary = {k: f.secondary.get(k, v) for k, v in SECONDARY.items()}
     f.commands = [c for c in f.commands if valid_command(c)]
+    legacy = [{"type": "hotkey", "value": key} for key in ("alt+space", "n")]
+    for c in f.commands:
+        if c.get("builtin") and c["name"] == "Z" and c["steps"] == legacy:
+            c["steps"] = [dict(type="system", value="minimize_window")]
     if not any(c.get("vertical") for c in f.commands):
         f.commands.extend(v for v in vertical() if all(c["name"] != v["name"] for c in f.commands))
     if not valid_command(dict(name="Alt", enabled=True, steps=f.alternate, samples=[normalize(circle).tolist()])):
@@ -171,16 +199,46 @@ def score(path, template):
     return max(0.0, 1 - 1.6 * float(error))
 
 
-def evaluate(points, f):
+def canonical(points):
+    # Compensate for rectangular camera/display workspaces without magnifying swipe jitter.
+    points = np.asarray(points, float)
+    size = np.ptp(points, axis=0)
+    if min(size) > 0.27 * max(size):
+        points = (points - points.min(0)) / size
+    return normalize(points)
+
+
+def similarity(points, template, path):
+    target = np.asarray(template)
+    base = score(path, target)
+    extents = np.ptp(target, axis=0)
+    if min(extents) < 0.28 * max(extents) or min(np.ptp(points, axis=0)) < 0.27 * max(np.ptp(points, axis=0)):
+        return base
+    # Preserve traversal order, orientation and corners. Still penalize strong distortion.
+    return max(base, score(canonical(points), canonical(target)) - 0.025)
+
+
+def evaluate(points, f, diagnostics=None):
+    points = np.asarray(points, float)
+    if not np.isfinite(points).all():
+        return None, 0, "Invalid trace"
     if len(points) < 8:
         return None, 0, "Incomplete gesture"
     if np.ptp(points, axis=0).max() < 0.13 or np.linalg.norm(np.diff(points, axis=0), axis=1).sum() < 0.16:
         return None, 0, "Movement too small"
+    if np.linalg.norm(np.diff(points, axis=0), axis=1).sum() > 6 * np.ptp(points, axis=0).max():
+        return None, 0, "Too much retracing"
     path = normalize(points)
     ranks = sorted(
-        ((max(score(path, s) for s in c["samples"]), i) for i, c in enumerate(f.commands) if c.get("enabled")),
+        (
+            (max(similarity(points, s, path) for s in c["samples"]), i)
+            for i, c in enumerate(f.commands)
+            if c.get("enabled")
+        ),
         reverse=True,
     )
+    if diagnostics is not None:
+        diagnostics.extend((f.commands[i]["name"], round(rank * 100, 1)) for rank, i in ranks[:2])
     if not ranks:
         return None, 0, "No enabled commands"
     best, i = ranks[0]
@@ -198,6 +256,13 @@ def match(points, f):
 
 class Air:
     def __init__(self):
+        self.raw = []
+        self.ranks = []
+        self.owner = None
+        self.gap = False
+        self.cursor = None
+        self.filtered = None
+        self.gain = 1.0
         self.active = False
         self.since = None
         self.path = []
@@ -212,6 +277,16 @@ class Air:
         self.last_seen = 0.0
         self.result = None
         self.released = 0
+
+    def display(self, points):
+        if not points:
+            return ()
+        xy = np.asarray(points)
+        start = np.clip(0.5 + 0.72 * (xy[0] - 0.5), 0.16, 0.84)
+        trace = start + (xy - xy[0]) * [self.aspect, 1] * self.gain
+        lo = np.minimum(0, trace.min(0) - 0.04)
+        hi = np.maximum(1, trace.max(0) + 0.04)
+        return (trace - lo) / max(hi - lo)
 
     def finish(self, t, message="Cancelled"):
         if self.state != "Processing":
@@ -256,38 +331,76 @@ class Air:
                 self.since = t
                 self.state = "Activation pending"
                 self.view = ((), "Air · Hold to activate", 0)
-            if t - self.since >= 0.55:
+            self.view = ((), f"Air · Hold {min(1, (t - self.since) * 1000 / f.draw_hold):.0%}", 0)
+            if (t - self.since) * 1000 >= f.draw_hold:
+                from .filters import OneEuroFilter
+
+                self.gap = False
+                self.gain = f.draw_gain / 100
+                self.filtered = OneEuroFilter(1.2 + 6 * (1 - f.draw_smooth / 100), 14, 4)
+                self.raw = []
+                self.ranks = []
                 self.active = True
-                self.state = "Recording"
+                self.state = "Ready"
                 self.last_seen = t
                 self.since = t
                 self.confirmed = 0
-                self.view = ((), "Air  ·  Point to draw", 0)
+                self.view = ((), "Ready · Point, then move to draw", 0)
             return True
         if r:
             self.last_seen = t
         if not r and t - self.last_seen < 0.18:
+            self.gap = True
+            self.confirmed = 0
             return True
         if not r or pose == "FIST" or t - self.since > 10:
-            self.finish(t)
+            self.finish(t, "Tracking lost" if not r else "Cancelled" if pose == "FIST" else "Timed out")
         elif pose == "POINTER":
             self.confirmed = 0
             p = np.array(r.index_tip)
-            if self.path:
-                p = 0.72 * p + 0.28 * np.array(self.path[-1])
-            if not self.path or np.linalg.norm(p - self.path[-1]) > 0.006:
+            if not np.isfinite(p).all():
+                self.finish(t, "Invalid position")
+                return True
+            if self.raw:
+                prev = self.raw[-1]
+                dt = t - prev[0]
+                delta = np.linalg.norm((p - prev[1:]) * [aspect, 1])
+                if dt <= 0:
+                    return True
+                if delta > min(0.42, 0.05 + dt * 5) or (self.gap and delta > 0.046) or (dt > 0.32 and delta > 0.06):
+                    self.finish(t, "Tracking jump · retry")
+                    return True
+            self.gap = False
+            self.raw.append((t, *p))
+            if f.draw_smooth:
+                p = self.filtered(p, t)
+            if not self.path:
+                self.path.append(tuple(p))
+                self.view = (tuple(self.path), "Ready · Move to draw", 0)
+            elif np.linalg.norm((p - self.path[-1]) * [aspect, 1]) * self.gain > (
+                f.draw_min / 1000 if len(self.path) == 1 else 0.004
+            ):
+                if len(self.path) == 1:
+                    self.state = "Recording"
+                    self.started = t
                 self.path.append(tuple(p))
                 self.view = (tuple(self.path), "Air  ·  " + f.confirm.replace("_", " ").title() + " to finish", 0)
         elif self.path and pose == f.confirm:
             self.confirmed += 1
             if self.confirmed >= 3:
-                points = np.asarray(self.path) * [aspect, 1]
+                points = np.asarray(self.path) * [aspect, 1] * self.gain
                 self.state = "Processing"
-                cmd, confidence, reason = evaluate(points, f)
-                self.result = (t, cmd["name"] if cmd else None, confidence, reason, t - self.since)
+                cmd, confidence, reason = evaluate(points, f, self.ranks)
+                self.result = (
+                    t,
+                    cmd["name"] if cmd else None,
+                    confidence,
+                    reason,
+                    t - getattr(self, "started", self.since),
+                )
                 if self.training and len(points) >= 8 and np.ptp(points, axis=0).max() >= 0.13:
                     self.sample = normalize(points).tolist()
-                result = (cmd["name"] if cmd else reason) + f"  ·  {confidence}%"
+                result = (cmd["name"] if cmd else reason) + f" · {confidence}% similarity"
                 self.finish(t, result)
                 self.state = "Recognized" if cmd else "Rejected"
                 if cmd and not self.training:

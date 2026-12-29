@@ -24,7 +24,7 @@ SPEC_NAME = "SMKGestura.spec"
 SUPPORT_DIR = "_internal"
 REPORT = BUILD / "self_test.txt"
 SELF_TEST_TIMEOUT_S = 120
-PACKAGE_DOCS = ("README.md", "LICENSE", "CHANGELOG.md")
+PACKAGE_DOCS = ("README.md", "LICENSE", "EYE_CONTROL_MOUSE_LICENSE.txt", "CHANGELOG.md")
 
 
 def make_package(exe: Path) -> Path:
@@ -40,9 +40,13 @@ def make_package(exe: Path) -> Path:
     shutil.copytree(ROOT / SUPPORT_DIR, folder / SUPPORT_DIR)
     shutil.copytree(ROOT / "assets", folder / "assets")
     (folder / "models").mkdir()
+    shutil.copy2(ROOT / "models" / "face_landmarker.task", folder / "models")
     shutil.copy2(ROOT / "models" / "hand_landmarker.task", folder / "models")
     for doc in PACKAGE_DOCS:
         shutil.copy2(ROOT / doc, folder)
+    (folder / "docs").mkdir()
+    for doc in ("MULTIMODAL.md", "AIR_STRINGS.md", "COMPUTER_GRAPHICS.md", "interaction-upgrade.md"):
+        shutil.copy2(ROOT / "docs" / doc, folder / "docs")
     write_notices(folder)
     archive = shutil.make_archive(str(BUILD / name), "zip", staging)
     shutil.rmtree(staging)
@@ -56,8 +60,8 @@ def main() -> int:
     group.add_argument("--package-existing", action="store_true", help="self-test and zip the existing build")
     args = parser.parse_args()
 
-    if not (ROOT / "models" / "hand_landmarker.task").exists():
-        print("The hand model is missing. Run scripts/download_model.py first.", file=sys.stderr)
+    if not all((ROOT / "models" / name).exists() for name in ("hand_landmarker.task", "face_landmarker.task")):
+        print("A tracking model is missing. Run scripts/download_model.py first.", file=sys.stderr)
         return 1
 
     exe = ROOT / EXE_NAME
@@ -68,8 +72,15 @@ def main() -> int:
     else:
         subprocess.run(
             [
-                sys.executable, "-m", "PyInstaller", str(ROOT / "scripts" / SPEC_NAME),
-                "--noconfirm", "--distpath", str(BUILD / "dist"), "--workpath", str(BUILD / "work"),
+                sys.executable,
+                "-m",
+                "PyInstaller",
+                str(ROOT / "scripts" / SPEC_NAME),
+                "--noconfirm",
+                "--distpath",
+                str(BUILD / "dist"),
+                "--workpath",
+                str(BUILD / "work"),
             ],
             check=True,
         )

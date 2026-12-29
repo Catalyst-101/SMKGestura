@@ -44,6 +44,29 @@ def project(points, angles, size, zoom=1, perspective=True):
     return q
 
 
+def project_scene(hands, angles, size, zoom, perspective):
+    """Estimate placement in one camera plane. World z remains relative to each palm."""
+    out = {}
+    matrix = rotation(angles).T
+    for role, hand in hands.items():
+        world = np.asarray(hand.world)
+        image = np.asarray(hand.image)
+        if world.shape != (21, 3) or not np.isfinite(world).all() or not np.isfinite(image).all():
+            continue
+        aspect = hand.aspect
+        center = image[:, :2].mean(0)
+        local = world - world.mean(0)
+        radius = np.linalg.norm((image[:, :2] - center) * [aspect, 1], axis=1).max()
+        local = local * radius / max(0.001, np.linalg.norm(local, axis=1).max())
+        local[:, :2] += (center - 0.5) * [aspect, 1]
+        q = local @ matrix
+        if perspective:
+            q[:, :2] *= 4 / np.maximum(2, 4 + q[:, 2:])
+        q[:, :2] = q[:, :2] * min(size[0] / aspect, size[1]) * 0.94 * zoom + np.asarray(size) / 2
+        out[role] = q
+    return out
+
+
 class Hand(QWidget):
     def __init__(self):
         super().__init__()
@@ -51,9 +74,26 @@ class Hand(QWidget):
         self.setFocusPolicy(Qt.StrongFocus)
         self.setAccessibleName("3D hand. Drag or use arrows to orbit, wheel or plus and minus to zoom, R to reset.")
         self.points = None
+        self.tracks = {}
+        self.opacity = {}
+        self.fps = None
+        self.paints = []
         self.options = {}
+        self.roles = 0
         self.mode = 0
         self.view()
+
+    def update_scene(self, scene, legacy, now):
+        self.points = legacy if not scene else None
+        if scene:
+            for role, hand in enumerate(scene[1:]):
+                if hand is not None:
+                    self.tracks[role] = (scene[0], hand)
+        before = bool(self.tracks)
+        self.tracks = {r: h for r, h in self.tracks.items() if now - h[0] < 0.35}
+        self.opacity = {r: min(1, (0.35 - (now - h[0])) / 0.19) for r, h in self.tracks.items()}
+        if self.isVisible() and (before or self.points is not None):
+            self.update()
 
     def view(self, angles=(0, 0, 0)):
         self.angles = list(angles)
@@ -119,30 +159,63 @@ class Hand(QWidget):
                 p.setPen(QColor(theme.TEXT_SECONDARY))
                 p.drawLine(o, end)
                 p.drawText(end, a)
-        q = project(self.points, self.angles, (w, h), self.zoom, opt.get("Perspective"))
-        if q is None:
+        import time
+
+        self.paints = (self.paints + [time.monotonic()])[-30:]
+        if len(self.paints) > 1:
+            self.fps = (len(self.paints) - 1) / max(0.001, self.paints[-1] - self.paints[0])
+        scene = project_scene(
+            {k: v[1] for k, v in self.tracks.items()}, self.angles, (w, h), self.zoom, opt.get("Perspective")
+        )
+        if not scene:
+            q = project(self.points, self.angles, (w, h), self.zoom, opt.get("Perspective"))
+            if q is not None:
+                scene[0] = q
+        if self.roles:
+            scene = {i: q for i, q in scene.items() if i == self.roles - 1}
+        if not scene:
             p.setPen(QColor(theme.TEXT_SECONDARY))
             p.drawText(self.rect(), Qt.AlignCenter, "Waiting for hand landmarks")
-        else:
-            points = [QPointF(*v[:2]) for v in q]
-            items = [((q[i, 2] + q[j, 2]) / 2, i, j) for i, j in HAND_CONNECTIONS if self.mode != 1]
-            items.extend((v[2], i, i) for i, v in enumerate(q))
-            # Draw the farthest parts first so nearer ones cover them.
-            for z, i, j in sorted(items, reverse=True):
-                if i != j:
-                    for width, color in [(6, theme.ACCENT_TEXT), (3, theme.ACCENT)]:
-                        p.setPen(QPen(QColor(color), width - z))
-                        p.drawLine(points[i], points[j])
-                elif self.mode != 2:
-                    tip = i in (4, 8, 12, 16, 20) and opt.get("Tips")
-                    radius = (7 if tip or i == 0 else 4) - z
-                    p.setPen(QPen(QColor(theme.TEXT), 1.5))
-                    p.setBrush(QColor(theme.TEXT if i == 0 else theme.ACCENT if tip else theme.SURFACE_2))
-                    p.drawEllipse(points[i], radius, radius)
-            if opt.get("Numbers"):
+        items = []
+        for role, q in scene.items():
+            items.extend(((q[i, 2] + q[j, 2]) / 2, role, i, j) for i, j in HAND_CONNECTIONS if self.mode != 1)
+            items.extend((v[2], role, i, i) for i, v in enumerate(q))
+        for z, role, i, j in sorted(items, reverse=True):
+            p.setOpacity(self.opacity.get(role, 1))
+            color = QColor("#3B82F6" if role else "#B8F34B")
+            pts = scene[role]
+            a, b = QPointF(*pts[i, :2]), QPointF(*pts[j, :2])
+            if i != j:
+                for width, tint in ((6, color.darker(210)), (3, color)):
+                    p.setPen(QPen(tint, max(1, width - z)))
+                    p.drawLine(a, b)
+            elif self.mode != 2:
+                tip = i in (4, 8, 12, 16, 20) and opt.get("Tips")
+                radius = max(2, (7 if tip or i == 0 else 4) - z)
+                p.setPen(QPen(color.darker(180), 1.6))
+                p.setBrush(color if tip or i == 0 else QColor(theme.CARD))
+                p.drawEllipse(a, radius, radius)
+                if opt.get("Numbers"):
+                    p.setPen(QColor(theme.TEXT))
+                    p.drawText(a + QPointF(7, -5), str(i))
+        p.setOpacity(1)
+        if opt.get("Hand labels"):
+            for role, q in scene.items():
+                p.setOpacity(self.opacity.get(role, 1))
                 p.setPen(QColor(theme.TEXT))
-                for i, v in enumerate(points):
-                    p.drawText(v + QPointF(7, -5), str(i))
+                p.drawText(
+                    QPointF(max(4, min(w - 82, q[0, 0] - 28)), max(44, min(h - 6, q[0, 1] + 26))),
+                    "Secondary" if role else "Primary",
+                )
+        p.setOpacity(1)
+        for x, word, tint in [(12, "Primary", "#B8F34B"), (92, "Secondary", "#3B82F6")]:
+            p.setPen(QColor(tint).darker(180))
+            p.setBrush(QColor(tint))
+            p.drawEllipse(QPointF(x, 15), 4, 4)
+            p.setPen(QColor(theme.TEXT))
+            p.drawText(x + 9, 20, word)
+        if self.fps and w > 256 and scene:
+            p.drawText(w - 64, 20, f"{self.fps:.0f} FPS")
         if self.hasFocus():
             p.setPen(QColor(theme.ACCENT_TEXT))
             p.drawRect(self.rect().adjusted(1, 1, -1, -1))
@@ -162,7 +235,7 @@ class Inspector(QWidget):
         views.activated.connect(lambda n: self.hand.view([(0, 0, 0), (0, 90, 0), (90, 0, 0)][n]))
         row.addWidget(views)
         menu = QMenu(self)
-        for name in ("Grid", "Axes", "Tips", "Numbers", "Perspective"):
+        for name in ("Grid", "Axes", "Tips", "Numbers", "Perspective", "Hand labels"):
             action = menu.addAction(name)
             action.setCheckable(True)
             action.setChecked(name != "Numbers")
@@ -175,9 +248,20 @@ class Inspector(QWidget):
         modes = QComboBox()
         modes.addItems(["Bones + joints", "Joints only", "Bones only"])
         modes.currentIndexChanged.connect(self.mode)
-        col.addWidget(modes)
+        filters = QHBoxLayout()
+        roles = QComboBox()
+        roles.addItems(["Both hands", "Primary only", "Secondary only"])
+        roles.setAccessibleName("Visible hands")
+        roles.currentIndexChanged.connect(self.show_roles)
+        filters.addWidget(roles)
+        filters.addWidget(modes)
+        col.addLayout(filters)
         col.addWidget(self.hand, 1)
         self.setToolTip("Drag to orbit • Scroll to zoom • Arrow keys rotate • Q/E roll • R resets")
+
+    def show_roles(self, n):
+        self.hand.roles = n
+        self.hand.update()
 
     def mode(self, n):
         self.hand.mode = n

@@ -13,6 +13,7 @@ RUNTIME_DISTRIBUTIONS = (
     "qrcode",
     "pillow",
     "mediapipe",
+    "sounddevice",
     "pynput",
     "PySide6-Essentials",
     "psutil",
@@ -66,7 +67,12 @@ def write_notices(package_folder: Path) -> None:
         declared = declared.splitlines()[0].strip().replace("|", "\\|")[:120]
         copied = []
         candidates = sorted(
-            (entry for entry in dist.files or () if any(word in entry.name.lower() for word in NOTICE_WORDS)),
+            (
+                entry
+                for entry in dist.files or ()
+                if any(word in entry.name.lower() for word in NOTICE_WORDS)
+                or str(entry) == "_sounddevice_data/portaudio-binaries/README.md"
+            ),
             key=str,
         )
         for index, entry in enumerate(candidates, 1):

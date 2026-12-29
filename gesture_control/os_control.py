@@ -29,6 +29,7 @@ _MEDIA_SHORTCUTS = {
 _SHORTCUTS = {
     "win32": {
         **_MEDIA_SHORTCUTS,
+        "minimize_window": "cmd+down",  # Windows dispatch uses the native foreground handle.
         "desktop_next": "ctrl+cmd+right",
         "desktop_previous": "ctrl+cmd+left",
         "show_desktop": "cmd+d",
@@ -40,6 +41,7 @@ _SHORTCUTS = {
     },
     "darwin": {
         **_MEDIA_SHORTCUTS,
+        "minimize_window": "cmd+m",
         "desktop_next": "ctrl+right",
         "desktop_previous": "ctrl+left",
         "show_desktop": "cmd+f3",
@@ -51,6 +53,7 @@ _SHORTCUTS = {
     },
     "linux": {
         **_MEDIA_SHORTCUTS,
+        "minimize_window": "alt+f9",
         "desktop_next": "ctrl+alt+right",
         "desktop_previous": "ctrl+alt+left",
         "show_desktop": "cmd+d",
@@ -220,6 +223,32 @@ def _make_volume_backend():
     return _PulseVolume()
 
 
+def foreground_window():
+    import ctypes
+    import sys
+
+    if sys.platform != "win32":
+        return None
+    from ctypes import wintypes
+
+    api = ctypes.windll.user32
+    api.GetForegroundWindow.restype = wintypes.HWND
+    win = api.GetForegroundWindow()
+    if not win or win in (api.GetShellWindow(), api.GetDesktopWindow()) or not api.IsWindowVisible(wintypes.HWND(win)):
+        return None
+    return win
+
+
+def minimize_window(expected):
+    import ctypes
+    from ctypes import wintypes
+
+    if not expected or foreground_window() != expected:
+        raise RuntimeError("No stable foreground window")
+    if not ctypes.windll.user32.ShowWindowAsync(wintypes.HWND(expected), 6):
+        raise RuntimeError("Windows refused minimize")
+
+
 class SystemController:
     """Performs actions for real, using pynput and the platform's volume API."""
 
@@ -240,6 +269,8 @@ class SystemController:
         self.refresh_audio_device()
 
     def trigger(self, action: str) -> None:
+        if action == "minimize_window" and sys.platform == "win32":
+            return minimize_window(foreground_window())
         self.press_keys(self._shortcuts[action].split("+"))
 
     def press_keys(self, keys: list[str]) -> None:
@@ -345,6 +376,12 @@ class DryRunController:
         self.screen_size = (1920, 1080)
         self._volume = 0.5
         self._button_down = False
+
+    def scroll(self, dy):
+        log.info("Simulated scroll %s", dy)
+
+    def secondary_click(self):
+        log.info("Simulated right click")
 
     def trigger(self, action: str) -> None:
         log.info("[dry-run] action: %s", action)

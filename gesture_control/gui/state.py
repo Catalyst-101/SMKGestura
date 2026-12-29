@@ -65,6 +65,7 @@ class EngineController(QObject):
         self.practice = False
         # A silent run only exists to watch your hand for a recording. It can't act.
         self.silent = False
+        self.strings_active = False
         self.purpose = ""
         self.compact_preview = False
         self._stop = threading.Event()
@@ -88,6 +89,23 @@ class EngineController(QObject):
             return
         if practice or silent or purpose:
             self.ink.set(False)
+        from PySide6.QtGui import QGuiApplication
+        from PySide6.QtWidgets import QApplication
+
+        window = QApplication.activeWindow() if QApplication.instance() else None
+        screen = window.screen() if window else QGuiApplication.primaryScreen()
+        self.screen = None
+        if screen:
+            geom = screen.geometry()
+            dpr = screen.devicePixelRatio()
+            self.screen = (
+                geom.x(),
+                geom.y(),
+                round(geom.width() * dpr),
+                round(geom.height() * dpr),
+                screen.name(),
+                dpr,
+            )
         self.purpose = purpose
         self.practice = practice or silent or bool(purpose)
         self.silent = silent
@@ -133,6 +151,12 @@ class EngineController(QObject):
         if self.is_active and not self.state.profile.permissions.get("camera"):
             self.stop()
             return
+        if (
+            self.purpose.startswith("gaze:")
+            and self.engine
+            and self.state.profile.permissions == self.engine.profile.permissions
+        ):
+            return
         if self.engine is not None:
             # The engine reads this from another thread, so it gets its own copy.
             if hasattr(self.engine, "router") and (
@@ -144,12 +168,12 @@ class EngineController(QObject):
             pending = copy.deepcopy(self.state.profile)
             if self.practice and self.purpose == "dual":
                 pending.features.dual = True
-                pending.permissions["mouse"] = True
-                pending.apps = []
-                pending.scope = "all"
             self.engine.set_profile(pending)
             self.engine.preview_enabled = (
-                self.state.profile.general.show_preview or self.silent or self.purpose in ("dual", "air_lab", "air")
+                self.state.profile.general.show_preview
+                or self.silent
+                or self.purpose in ("dual", "air_lab", "air")
+                or bool(getattr(self.engine, "gaze", None))
             )
 
     def _make_engine(self, profile: Profile):
@@ -160,19 +184,35 @@ class EngineController(QObject):
         cfg = load_config(self.state.calibration_path)
         cfg.capture.camera_index = profile.general.camera_index
         os_ctl = DryRunController() if self.practice else SystemController()
+        from ..gaze import MODES, settings
+
+        task = self.purpose.removeprefix("gaze:") if self.purpose.startswith("gaze:") else ""
+        if task:
+            profile.gaze = settings(profile.gaze)
+            profile.gaze["mode"] = MODES[2 if task == "Hybrid" else 0 if task == "Hand" else 1]
+            profile.gaze["pinch"] = False
+            profile.gaze["assist"] = True
+            if task == "Calibrate":
+                profile.gaze["calibration"] = {}
+                profile.gaze["maps"] = []
+            profile.features.air = profile.features.dual = False
+            os_ctl.screen_size = self.screen[2:4]
+        elif self.silent or self.purpose:
+            profile.gaze = {}
         engine = GestureEngine(cfg, os_ctl, profile)
         if hasattr(engine, "controls"):
+            engine.screen = getattr(self, "screen", None)
+            engine.evaluation = task
             engine.controls.practice = self.practice
             engine.controls.lab = self.purpose if self.purpose in ("air", "dual", "air_lab") else ""
+            if task:
+                engine.controls.lab = "gaze"
             if self.purpose == "dual":
                 profile.features.dual = True
-                profile.permissions["mouse"] = True
-                profile.scope = "all"
-                profile.apps = []
             if self.purpose == "air_lab":
                 profile.features.air = True
-            engine.controls.skip = self.silent or self.purpose.startswith(("wheel", "test:"))
-            engine.controls.air.training = self.purpose in ("air", "air_lab")
+            engine.controls.skip = bool(task) or self.silent or self.purpose.startswith(("wheel", "test:"))
+            engine.controls.air.training = self.purpose == "air"
             if profile.features.source == "Phone Camera":
                 engine.source = self.phone.source(cfg.capture, profile.features)
         if not self.practice:
@@ -180,7 +220,12 @@ class EngineController(QObject):
             stop = self._stop
 
             def annotate():
-                if not stop.is_set() and not engine.mapper.paused and not engine.toggle_pause.is_set():
+                if (
+                    not engine.instrument
+                    and not stop.is_set()
+                    and not engine.mapper.paused
+                    and not engine.toggle_pause.is_set()
+                ):
                     self.ink.set(True)
 
             os_ctl.annotate = annotate
@@ -188,9 +233,14 @@ class EngineController(QObject):
         if self.purpose.startswith("test:"):
             engine.tools.test = self.purpose[5:]
         engine.preview_enabled = (
-            profile.general.show_preview or self.silent or self.purpose in ("dual", "air_lab", "air")
+            task
+            or profile.gaze.get("mode") in MODES[1:]
+            or profile.general.show_preview
+            or self.silent
+            or self.purpose in ("dual", "air_lab", "air")
         )
         engine.compact_preview = self.compact_preview
+        engine.instrument = self.purpose == "strings" or (self.strings_active and not self.purpose and not self.silent)
         return engine
 
     def _run(self, stop: threading.Event) -> None:
@@ -207,6 +257,8 @@ class EngineController(QObject):
             from gesture_control.engine import start_pause_hotkey
 
             self.engine = self._make_engine(copy.deepcopy(self.state.profile))
+            if not self.purpose and not self.silent:
+                self.engine.instrument = self.strings_active
             if not self.silent:
                 combo = self.engine.cfg.actions.pause_hotkey or _PAUSE_HOTKEY_FALLBACK
                 hotkey = start_pause_hotkey(combo, self.engine.toggle_pause, self.engine.router.cancel)

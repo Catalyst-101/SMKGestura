@@ -51,6 +51,7 @@ SYSTEM_ACTIONS = {
     "screenshot": "Take screenshot",
     "copy": "Copy",
     "paste": "Paste",
+    "minimize_window": "Minimize window",
     "close_window": "Close window",
 }
 
@@ -171,7 +172,7 @@ class StepRunner:
     def busy(self):
         return self._worker is not None and self._worker.is_alive()
 
-    def run(self, steps: list[Step], *, background=False) -> str | None:
+    def run(self, steps: list[Step], *, background=False, window=None) -> str | None:
         """Start the steps. Returns why they were refused, or None if they started."""
         # All or nothing: half a sequence could leave things in a surprising state.
         if any(s.type == ANNOTATION for s in steps[:-1]):
@@ -181,6 +182,7 @@ class StepRunner:
             return "needs permission: " + ", ".join(missing)
         if self.busy:
             return "another sequence is still running"
+        self.window = window
         if not background and len(steps) == 1 and steps[0].type in self._INSTANT:
             # This runs on the engine thread, where one bad step must not stop gesture control.
             try:
@@ -223,7 +225,12 @@ class StepRunner:
             if hasattr(self.os, "annotate"):
                 self.os.annotate()
         elif step.type == SYSTEM:
-            self.os.trigger(step.value)
+            if step.value == "minimize_window" and self.window is not None:
+                from .os_control import minimize_window
+
+                minimize_window(self.window)
+            else:
+                self.os.trigger(step.value)
         elif step.type == HOTKEY:
             self.os.press_keys(parse_chord(step.value))
         elif step.type == TEXT:

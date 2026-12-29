@@ -45,6 +45,8 @@ class CameraStream:
     def __init__(self, cfg: CaptureConfig) -> None:
         self.cfg = cfg
         self._cap: cv2.VideoCapture | None = None
+        self.dropped = 0
+        self.input_fps = None
         self._frames: deque[Frame] = deque(maxlen=2)
         self._cond = threading.Condition()
         self._running = False
@@ -95,6 +97,7 @@ class CameraStream:
 
     def _loop(self) -> None:
         min_interval = 1.0 / self.cfg.max_fps if self.cfg.max_fps > 0 else 0.0
+        timestamps = deque(maxlen=45)
         failures = 0
         last_kept = 0.0
         while self._running:
@@ -106,11 +109,16 @@ class CameraStream:
                     failures = self._try_reopen()
                 continue
             failures = 0
+            timestamps.append(now)
+            if len(timestamps) > 1 and now > timestamps[0]:
+                self.input_fps = (len(timestamps) - 1) / (now - timestamps[0])
             if now - last_kept < min_interval:
                 continue
             last_kept = now
             bgr, rgb = preprocess(raw, self.cfg.mirror, self.cfg.processing_scale)
             with self._cond:
+                if len(self._frames) == self._frames.maxlen:
+                    self.dropped += 1
                 self._frames.append(Frame(bgr, rgb, now))
                 self._cond.notify_all()
 

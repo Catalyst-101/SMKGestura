@@ -145,7 +145,8 @@ class PointerConfig:
     active_region: tuple[float, float, float, float] = (0.2, 0.15, 0.8, 0.7)
     # Ignore cursor moves smaller than this many pixels.
     deadzone_px: float = 1.5
-    # Frames the pinch must persist before it presses the mouse button.
+
+    # Hold the pinch for this many frames to press the mouse button.
     click_hold_frames: int = 2
     # Pinching moves the fingertip, so the cursor freezes as the fingers close...
     freeze_ratio_margin: float = 1.15

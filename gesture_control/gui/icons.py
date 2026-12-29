@@ -13,7 +13,28 @@ def _draw_icon_shape(p: QPainter, name: str, color: QColor) -> None:
     p.setPen(pen)
     p.setBrush(Qt.NoBrush)
 
-    if name == "dual":
+    if name == "strings":
+        for x in (3, 9, 15):
+            p.drawLine(QPointF(x, 19), QPointF(x + 6, 5))
+            p.drawEllipse(QPointF(x, 19), 1, 1)
+            p.drawEllipse(QPointF(x + 6, 5), 1, 1)
+        return
+    if name == "eye":
+        for y in (2, 22):
+            p.drawPolyline(
+                [
+                    QPointF(x, v)
+                    for x, v in [
+                        (2, 12),
+                        (6, (y + 12) / 2),
+                        (12, (y + 12) / 2 + (y - 12) / 6),
+                        (18, (y + 12) / 2),
+                        (22, 12),
+                    ]
+                ]
+            )
+        p.drawEllipse(QPointF(12, 12), 3, 3)
+    elif name == "dual":
         for x in (2, 13):
             p.drawRoundedRect(QRectF(x, 10, 9, 11), 3, 3)
             for i in range(3):

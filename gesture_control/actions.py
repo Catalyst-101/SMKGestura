@@ -144,19 +144,28 @@ class CursorController:
         self.assist = None
         self.origin = np.zeros(2)
         self.extent = None
+        self.anchor = None
+        self.relative = None
         self.clicks_enabled = True
 
     def update(self, reading: GestureReading, t: float) -> bool:
         """Returns True on the frame a click starts."""
         width, height = self.os.screen_size
         norm = screen_fraction(self.cfg.active_region, reading.index_tip)
-        if self.assist and self.assist.virtual:
+        if self.anchor:
+            x, y, width, height = self.anchor[1][:4]
+            self.origin = np.array([x, y])
+        elif self.assist and self.assist.virtual:
             x, y, width, height = self.assist.virtual
             self.origin = np.array([x, y])
         else:
             self.origin = np.zeros(2)
         self.extent = np.array([width - 1, height - 1])
         self._pos = self.origin + self._filter(norm, t) * self.extent
+        if self.anchor:
+            if self.relative is None:
+                self.relative = self.origin + np.array(self.anchor[0]) - self._pos
+            self._pos = np.clip(self._pos + self.relative, self.origin, self.origin + self.extent)
         raw = self._pos.copy()
         if self.assist:
             self._pos = self.assist.apply(raw, t, self.button_down)
@@ -343,6 +352,7 @@ class ActionMapper:
         if gesture_id == "pointer_mode":
             self.mode = Mode.POINTER
             self._cursor = CursorController(self.cfg, self.os)
+            self._cursor.anchor = getattr(self, "gaze_anchor", None)
             self._notify("POINTER ON", t)
         else:
             self.mode = Mode.VOLUME

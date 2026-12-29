@@ -15,6 +15,13 @@ def _check() -> None:
     import av  # noqa: F401
     import comtypes  # noqa: F401
     import comtypes.client
+    import sounddevice  # noqa: F401
+
+    from gesture_control.string_audio import Mixer
+
+    mixer = Mixer()
+    mixer.play(1, 220, 0.7)
+    assert mixer.render(256).any()
     import qrcode
 
     comtypes.client.GetModule("UIAutomationCore.dll")
@@ -29,6 +36,10 @@ def _check() -> None:
     from gesture_control.os_control import SystemController
 
     cfg = load_config()
+    from gesture_control.gaze import Face
+
+    face = Face()
+    face.close()
     detector = HandDetector(cfg.detection, cfg.filters)
     try:
         detector.detect(np.zeros((cfg.capture.height, cfg.capture.width, 3), dtype=np.uint8), 0.0)
