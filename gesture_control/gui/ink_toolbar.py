@@ -10,6 +10,10 @@ from . import theme
 FLAGS = Qt.Tool | Qt.FramelessWindowHint | Qt.WindowStaysOnTopHint | Qt.WindowDoesNotAcceptFocus
 # Line work on a 24 unit grid
 LINES = {
+    "Create strings": "4 19 10 5|10 19 16 5|16 19 20 10|3 5 7 5|5 3 5 7",
+    "Play strings": "6 4 20 12 6 20 6 4",
+    "Sound": "3 9 7 9 12 5 12 19 7 15 3 15 3 9|16 9 17 12 16 15|19 6 21 9 21 15 19 18",
+    "Muted": "3 9 7 9 12 5 12 19 7 15 3 15 3 9|16 10 21 15|16 15 21 10",
     "Pointer": "4 3 20 12 13 14 10 21 4 3",
     "Select": "3 8 3 3 8 3|16 3 21 3 21 8|3 16 3 21 8 21|12 11 22 15 17 17 15 22 12 11",
     "Pan": "2 12 22 12|12 2 12 22|8 6 12 2 16 6|8 18 12 22 16 18|6 8 2 12 6 16|18 8 22 12 18 16",
@@ -155,7 +159,9 @@ class Preview(QWidget):
         p.end()
 
 
-class Toolbar(QWidget):
+class FloatingBar(QWidget):
+    """Shared painting and two-finger selection for non-activating desktop toolbars."""
+
     def __init__(self, canvas):
         super().__init__(None, FLAGS)
         self.canvas = canvas
@@ -163,19 +169,9 @@ class Toolbar(QWidget):
         self.setAttribute(Qt.WA_TranslucentBackground)
         self.setAttribute(Qt.WA_ShowWithoutActivating)
         self.area = canvas.screen().availableGeometry()
-        self.unit = min(canvas.cfg.size, max(30, (self.area.width() - 80) // 16))
-        self.folded = False
-        self.panel = ""
-        self.anchor = None
         self.hover = None
         self.drag = None
-        self.fill = False
-        self.recent = []
-        self.rows = QVBoxLayout(self)
-        self.rows.setContentsMargins(6, 6, 6, 6)
-        self.rows.setSpacing(5)
-        self.rows.setSizeConstraint(QLayout.SetNoConstraint)
-        self.redraw()
+        self.reset_fingers()
 
     def paintEvent(self, e):
         p = QPainter(self)
@@ -192,6 +188,130 @@ class Toolbar(QWidget):
             max(a.y(), min(pos.y(), a.bottom() - self.height() + 1)),
         )
         self.move(self.anchor)
+
+    def sep(self, row):
+        line = QWidget()
+        line.setFixedSize(1, 22)
+        line.setStyleSheet("background:" + theme.BORDER)
+        row.addSpacing(3)
+        row.addWidget(line)
+        row.addSpacing(3)
+
+    def reset_fingers(self):
+        self.hand = None
+        self.last_sample = None
+        self.target = None
+        self.joined_at = None
+        self.spread_at = None
+        self.clicked = False
+        self.drag = None
+        self.aim(QPoint(-100000, -100000), False, False)
+
+    def point_tools(self, t, points):
+        """Aim with a V, join once to click, then spread to rearm. One hand owns a press."""
+        if self.last_sample is not None and t - self.last_sample > 0.25:
+            self.reset_fingers()
+        self.last_sample = t
+        if self.hand is None:
+            self.hand = next((i for i, pt in enumerate(points) if pt and self.geometry().contains(pt[0])), None)
+        if self.hand is None:
+            return None
+        sample = points[self.hand]
+        if sample is None:
+            self.reset_fingers()
+            return None
+        pos, gap = sample
+        if gap is None or (gap >= 0.40 and self.drag is None and not self.geometry().contains(pos)):
+            self.reset_fingers()
+            return None
+
+        # Keep the last pointed button as the index finger moves towards the middle finger.
+        if gap >= 0.40:
+            if self.spread_at is None:
+                self.spread_at = t
+            self.joined_at = None
+            if t - self.spread_at >= 0.045:
+                self.clicked = False
+                self.target = pos
+        else:
+            self.spread_at = None
+            if gap <= 0.29 and self.target is not None:
+                if self.joined_at is None:
+                    self.joined_at = t
+            else:
+                self.joined_at = None
+
+        edge = not self.clicked and self.joined_at is not None and t - self.joined_at >= 0.075
+        if edge:
+            self.clicked = True
+        if not self.clicked and self.joined_at is None and not self.geometry().contains(pos):
+            self.reset_fingers()
+            return None
+        at = QPoint(self.target if self.target is not None else pos)
+        if self.drag is not None:
+            at = pos
+        elif self.clicked and not edge:
+            slider = self.childAt(self.mapFromGlobal(at))
+            if isinstance(slider, QSlider):
+                left = slider.mapToGlobal(QPoint()).x()
+                at.setX(max(left, min(pos.x(), left + slider.width() - 1)))
+                edge = True
+        self.aim(at, self.clicked, edge)
+        return at
+
+    def aim(self, pos, down, edge):
+        if self.drag is not None:
+            if down:
+                self.place(pos - self.drag)
+            else:
+                self.drag = None
+            return True
+        local = self.mapFromGlobal(pos)
+        inside = self.isVisible() and self.rect().contains(local)
+        tile = self.childAt(local) if inside else None
+        if not isinstance(tile, Tile):
+            tile = None
+        if self.hover != tile:
+            if self.hover:
+                self.hover.aim = False
+                self.hover.update()
+            self.hover = tile
+            if tile:
+                tile.aim = True
+                tile.update()
+        if edge and tile:
+            if tile.name == "Grip":
+                self.drag = local
+            else:
+                tile.click()
+        elif inside and edge:
+            slider = self.childAt(local)
+            if isinstance(slider, QSlider):
+                slider.setValue(
+                    round(
+                        slider.minimum()
+                        + (slider.maximum() - slider.minimum())
+                        * slider.mapFromGlobal(pos).x()
+                        / max(1, slider.width() - 1)
+                    )
+                )
+        return inside
+
+
+class Toolbar(FloatingBar):
+    def __init__(self, canvas):
+        super().__init__(canvas)
+        self.unit = min(canvas.cfg.size, max(30, (self.area.width() - 80) // 16))
+        self.folded = False
+        self.panel = ""
+        self.anchor = None
+        self.fill = False
+        self.recent = []
+        self.rows = QVBoxLayout(self)
+        self.rows.setContentsMargins(6, 6, 6, 6)
+        self.rows.setSpacing(5)
+        self.rows.setSizeConstraint(QLayout.SetNoConstraint)
+        self.redraw()
 
     def dock(self, dock):
         self.canvas.cfg.dock = dock
@@ -216,14 +336,6 @@ class Toolbar(QWidget):
         layout.setAlignment(Qt.AlignCenter)
         self.rows.addWidget(w)
         return layout
-
-    def sep(self, row):
-        line = QWidget()
-        line.setFixedSize(1, 22)
-        line.setStyleSheet("background:" + theme.BORDER)
-        row.addSpacing(3)
-        row.addWidget(line)
-        row.addSpacing(3)
 
     def add(self, row, name, fn, **kw):
         b = Tile(self, name, fn, **kw)
@@ -395,34 +507,3 @@ class Toolbar(QWidget):
         col = QColorDialog.getColor(QColor(self.canvas.current()["color"]), self)
         if col.isValid():
             self.set_color(col.name())
-
-    def aim(self, pos, down, edge):
-        if self.drag is not None:
-            if down:
-                self.place(pos - self.drag)
-            else:
-                self.drag = None
-            return True
-        local = self.mapFromGlobal(pos)
-        inside = self.isVisible() and self.rect().contains(local)
-        tile = self.childAt(local) if inside else None
-        if not isinstance(tile, Tile):
-            tile = None
-        if self.hover != tile:
-            if self.hover:
-                self.hover.aim = False
-                self.hover.update()
-            self.hover = tile
-            if tile:
-                tile.aim = True
-                tile.update()
-        if edge and tile:
-            if tile.name == "Grip":
-                self.drag = local
-            else:
-                tile.click()
-        elif inside and edge:
-            slider = self.childAt(local)
-            if isinstance(slider, QSlider):
-                slider.setValue(round(1 + 99 * slider.mapFromGlobal(pos).x() / slider.width()))
-        return inside

@@ -29,7 +29,11 @@ class WindowsShortcut(QAbstractNativeEventFilter):
         self.fn = fn
         self.api = ctypes.WinDLL("user32")
         flags = 0x4000 | 2 | (1 if "<alt>" in key else 4)
-        if not self.api.RegisterHotKey(None, self.ident, flags, ord(key[-1].upper())):
+        vk = ord(key[-1].upper())
+        if key == "<esc>":
+            self.ident += 1
+            flags, vk = 0x4000, 0x1B
+        if not self.api.RegisterHotKey(None, self.ident, flags, vk):
             raise OSError("Shortcut already registered")
         QApplication.instance().installNativeEventFilter(self)
 
@@ -143,6 +147,7 @@ class AnnotationController(QObject):
     def interrupt(self):
         self.input.set(False)
         if self.canvas:
+            self.canvas.bar.reset_fingers()
             self.canvas.cancel()
             modal = QApplication.activeModalWidget()
             if modal and self.canvas.bar.isAncestorOf(modal) and hasattr(modal, "reject"):
@@ -159,7 +164,13 @@ class AnnotationController(QObject):
         QTimer.singleShot(1550, self.toast.hide)
 
     def toggle(self):
-        if getattr(self.c, "strings_active", False) or self.busy or self.capturing or QApplication.activeModalWidget():
+        if (
+            getattr(self.c, "strings_active", False)
+            or getattr(self.c.engine, "instrument", False)
+            or self.busy
+            or self.capturing
+            or QApplication.activeModalWidget()
+        ):
             return
         if self.canvas:
             self.close()
@@ -189,7 +200,11 @@ class AnnotationController(QObject):
             "Annotation   /   "
             + self.cfg.tool
             + "    ·    "
-            + ("Pinch to draw" if self.c.is_active else "Mouse input · start tracking for hands"),
+            + (
+                "Aim with a V, join fingers to click · Pinch to draw"
+                if self.c.is_active
+                else "Mouse input · start tracking for hands"
+            ),
             screen,
         )
 
@@ -273,6 +288,9 @@ class AnnotationController(QObject):
             if not self.canvas:
                 self.input.set(False)
             return
+        if self.input.active and getattr(self.c, "strings_active", False):
+            self.input.set(False)
+            return
         if self.input.active and not self.canvas:
             self.open()
         if not self.canvas:
@@ -292,7 +310,7 @@ class AnnotationController(QObject):
             if self.armed or self.down:
                 self.reset()
             return
-        t, point, pinch = sample
+        t, point, pinch, gap = sample
         if self.last == t:
             return
         if t - self.last > 0.25:
@@ -307,6 +325,6 @@ class AnnotationController(QObject):
         self.down = bool(pinch and (self.down or edge))
         self.busy = True
         try:
-            self.canvas.aim(pos, self.down, edge)
+            self.canvas.aim(pos, self.down, edge, t, gap)
         finally:
             self.busy = False

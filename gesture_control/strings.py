@@ -6,6 +6,8 @@ from dataclasses import dataclass
 
 import numpy as np
 
+from .annotation import POSES, available
+
 SCALE = tuple(
     (f"{label}{2 + i // 5}", 440 * 2 ** ((36 + 12 * (i // 5) + step - 69) / 12))
     for i in range(24)
@@ -14,6 +16,38 @@ SCALE = tuple(
 MAX_STRINGS = 24
 MIN_LENGTH = 0.055
 FINGERS = (8, 12, 16, 20, 4)
+
+
+@dataclass
+class Preferences:
+    gesture: str = ""
+    hold: int = 900
+    multi: bool = False
+    damping: int = 38
+    bones: bool = False
+    diagnostics: bool = False
+
+    @classmethod
+    def load(cls, raw):
+        cfg = cls()
+        if isinstance(raw, dict):
+            for key in vars(cfg):
+                if type(raw.get(key)) is type(getattr(cfg, key)):
+                    setattr(cfg, key, raw[key])
+        cfg.hold = max(500, min(3500, cfg.hold))
+        cfg.damping = max(0, min(100, cfg.damping))
+        return cfg
+
+    def binding(self, profile):
+        key = self.gesture
+        if key in POSES:
+            return (
+                key
+                if available(profile, key) and key != profile.annotation.pose and key != profile.features.right
+                else ""
+            )
+        custom = profile.find_custom(key) if key else None
+        return key if custom and custom.enabled else ""
 
 
 def length(a, b, aspect):
@@ -108,6 +142,7 @@ class Contact:
 class Instrument:
     def __init__(self, play):
         self.play = play
+        self.reach = 1.0
         self.strings = []
         self.undo_stack = deque(maxlen=80)
         self.redo_stack = []
@@ -212,6 +247,9 @@ class Instrument:
                 old.armed = True
             old.side, old.along, old.time = side, along, t
 
+    def screen(self, point):
+        return tuple(np.clip((np.asarray(point) - 0.5) * self.reach + 0.5, 0.0, 1.0))
+
     def frame(self, t, hands):
         if self.last_sample is not None and t - self.last_sample > 0.25:
             self.reset()
@@ -223,8 +261,9 @@ class Instrument:
             if closed is None:
                 self.contacts = {k: v for k, v in self.contacts.items() if k[0][0] != role}
                 continue
+            self.pinches[role].pos = self.screen(self.pinches[role].pos)
             for i in FINGERS if self.multi else [8]:
-                pos = tuple(h.image[i, :2])
+                pos = self.screen(h.image[i, :2])
                 if self.mode == "Play":
                     self.finger((role, i), pos, t)
                 else:

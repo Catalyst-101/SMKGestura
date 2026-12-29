@@ -192,6 +192,33 @@ class GesturesPage(Page):
 
         pose = profile.annotation.pose
         how = instructions(profile)
+        from .strings_overlay import preferences as string_preferences
+
+        key = profile.strings.binding(profile)
+        if self._category in ("all", "cursor", "library") and self._matches("Air Strings", "Instrument", "toggle"):
+            row, line = self._row_frame()
+            pose_id = key if key in READY_POSES else ""
+            custom = profile.find_custom(key)
+            if pose_id:
+                line.addWidget(PoseStill(pose_id, side=72))
+            elif custom:
+                line.addWidget(custom_picture(custom, side=72))
+            name = READY_POSES[key].name if pose_id else custom.name if custom else ""
+            text = QVBoxLayout()
+            text.addWidget(label("Air Strings", "rowTitle"))
+            text.addWidget(
+                label(
+                    f"Hold {name} for {profile.strings.hold / 1000:g} s to open or close. Release between holds."
+                    if name
+                    else "Use the Workspace button or assign a gesture.",
+                    "muted",
+                    wrap=True,
+                )
+            )
+            line.addLayout(text, 1)
+            line.addWidget(button("Configure", lambda: string_preferences(self, self.state), icon_name="strings"))
+            self.rows.addWidget(row)
+            shown_any = True
         if self._category in ("all", "cursor", "library") and self._matches(
             "Desktop annotation", how, "ink draw toggle " + (READY_POSES[pose].name if pose else "")
         ):
@@ -442,7 +469,14 @@ class GesturesPage(Page):
         layout.addWidget(custom_picture(gesture, side=80))
         pose = READY_POSES.get(gesture.pose_id)
         how = pose.how if pose else "Custom recorded pose"
-        summary = "Turned off" if not gesture.enabled else describe_steps(gesture.steps)
+        reserved = self.state.profile.strings.binding(self.state.profile) == gesture.id
+        summary = (
+            "Air Strings · toggle overlay"
+            if reserved
+            else "Turned off"
+            if not gesture.enabled
+            else describe_steps(gesture.steps)
+        )
         self._add_text(
             layout,
             gesture.name,
@@ -450,7 +484,7 @@ class GesturesPage(Page):
             "accent",
             how,
             summary,
-            self._missing(gesture.id, gesture),
+            [] if reserved else self._missing(gesture.id, gesture),
             gesture.enabled,
         )
         layout.addWidget(button("Change", lambda: self.edit(gesture.id), icon_name="settings"))
@@ -462,7 +496,9 @@ class GesturesPage(Page):
         layout.addWidget(toggle)
         layout.addWidget(menu_button)
         details = label(
-            f"Hold: {gesture.hold_frames} frames  ·  Cooldown: {gesture.cooldown_s:g} seconds",
+            f"Hold {self.state.profile.strings.hold} ms  ·  Cooldown 1.2 s  ·  Choose Button only to restore the original action"
+            if reserved
+            else f"Hold: {gesture.hold_frames} frames  ·  Cooldown: {gesture.cooldown_s:g} seconds",
             "muted",
         )
         details.hide()

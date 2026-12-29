@@ -75,6 +75,10 @@ class GestureEngine:
         self.screen = None
         self.gaze = None
         self.scene = None
+        from .annotation import Toggle
+
+        self.strings_gate = Toggle()
+        self.strings_binding = ""
         self.instrument = False
         self.instrument_frame = None
         self.hand_ms = self.face_ms = None
@@ -108,6 +112,11 @@ class GestureEngine:
         self.controls.reset()
         self.profile = profile
         self.router.profile = profile
+        binding = profile.strings.binding(profile)
+        if binding != self.strings_binding:
+            self.strings_gate.start = None
+            self.strings_gate.locked = False
+            self.strings_binding = binding
         self.cfg.stability.hold_frames = profile.hold_frames()
         self.cfg.swipe.min_distance = profile.general.swipe_distance
         active = [g for g in profile.custom if g.enabled]
@@ -140,6 +149,13 @@ class GestureEngine:
                 reading, hand.world, hand.raw_image, hand.aspect, self.cfg.recognizer.fist_thumb_max_ratio
             )
         if sampler is None and not in_idle:
+            # A reserved custom pose must also work while the air mouse owns input.
+            if self.strings_binding and self.ink:
+                custom = self.ready_gestures.get(self.ready) or self.matcher.match(
+                    pose_features(reading, hand.world, hand.raw_image, hand.aspect)
+                )
+                if custom == self.strings_binding:
+                    reading.custom = custom
             return reading
         # Custom gestures may only claim a pose that no enabled built-in gesture is using.
         label_free = reading.gesture is Gesture.NONE or not self.profile.builtin_enabled(reading.gesture.value)
@@ -161,6 +177,28 @@ class GestureEngine:
                     self.ready_gestures.get(ready) or self.matcher.match(features) or self.builtin_poses.get(ready)
                 )
         return reading
+
+    def _strings_toggle(self, hand, reading, t):
+        """Reserve the assigned pose, including the exit hold and its release."""
+        key = self.strings_binding
+        if not key or not self.ink or self.ink.active or (self.ink.blocked and not self.instrument):
+            self.strings_gate.start = None
+            return False
+        match = None if hand is None else (reading.custom or self.ready) == key
+        if self.strings_gate.feed(match, t, self.profile.strings.hold):
+            if self.instrument or not self.router.scope_block():
+                self.instrument = not self.instrument
+                self.instrument_frame = None
+                self.tools.stop(t)
+                self.controls.reset()
+                if self.gaze:
+                    self.gaze.reset()
+        if match or self.strings_gate.locked:
+            self.mapper.set_paused(self.mapper.paused, t)
+            self.latest = None
+            self.instrument_frame = None
+            return True
+        return False
 
     def _screen_position(self, reading: GestureReading | None, status: MapperStatus) -> tuple[float, float] | None:
         # The real cursor comes first: it stays put during a click, even though the fingertip moves.
@@ -237,6 +275,8 @@ class GestureEngine:
                     self.profile.features.dominant,
                     self.profile.features.swap_for(self.cfg.capture.camera_index, lens),
                 )
+                if source_id and change != source_id:
+                    self.strings_gate.start = None
                 if playing != self.instrument or (source_id and change != source_id):
                     self.mapper.set_paused(self.mapper.paused, now)
                     self.tools.stop(now)
@@ -247,10 +287,16 @@ class GestureEngine:
                         detector.history.clear()
                     if g:
                         g.reset()
+                    if playing and not self.instrument and self.strings_gate.start is not None:
+                        # Closing from the toolbar or Esc must cancel an unfinished exit hold.
+                        self.strings_gate.start = None
+                        self.strings_gate.locked = True
+                        self.strings_gate.release = 0
                     playing = self.instrument
                 self.lens = lens
                 self.source_id = source_id = change
                 if frame is None:
+                    self.strings_gate.feed(None, now, self.profile.strings.hold)
                     self.instrument_frame = self.scene = None
                     if g:
                         g.reset()
@@ -293,7 +339,8 @@ class GestureEngine:
                             self.face_ms = (time.perf_counter() - t0) * 1000
 
                             g.observe(features(g.points) if g.points is not None else None, frame.timestamp, key)
-                    hands = playing or not (g and g.eye) or ink_on
+                    listen = bool(self.ink and self.strings_binding)
+                    hands = playing or not (g and g.eye) or ink_on or listen
                     if hands and detector is None:
                         detector = HandDetector(self.cfg.detection, self.cfg.filters)
                         detector.mirror = self.source.f.mirror if self.source else self.cfg.capture.mirror
@@ -331,11 +378,24 @@ class GestureEngine:
                         if g and not playing and not suspended and not ink_on:
                             self.rates += f" · Face {self.face_ms:.1f} ms"
                     inference_ms.append((time.perf_counter() - t0) * 1000.0)
+                    if (
+                        listen
+                        and playing
+                        and self.instrument
+                        and not suspended
+                        and not stop.is_set()
+                        and (not self.source or self.source.live())
+                    ):
+                        primary = hand if hand is not None or self.profile.features.dual else other
+                        toggle_reading = self._recognize(primary) if primary else None
+                        if self._strings_toggle(primary, toggle_reading, frame.timestamp):
+                            continue
+                    if suspended:
+                        self.strings_gate.start = None
                     if playing or self.instrument:
                         self.tools.open.clear()
                         self.tools.request = None
                         self.latest = None
-                        self.instrument_frame = None
                         if (
                             playing
                             and self.instrument
@@ -344,7 +404,9 @@ class GestureEngine:
                             and not stop.is_set()
                             and (not self.source or self.source.live())
                         ):
-                            self.instrument_frame = (frame.timestamp, hand, other, frame.bgr)
+                            self.instrument_frame = (frame.timestamp, hand, other)
+                        else:
+                            self.instrument_frame = None
                         continue
                     if hand is not None:
                         hand_frames += 1
@@ -380,6 +442,15 @@ class GestureEngine:
                         self.latest = None
                         continue
                     if self.instrument:
+                        continue
+                    if (
+                        listen
+                        and not suspended
+                        and not self.toggle_pause.is_set()
+                        and self._strings_toggle(hand, reading, frame.timestamp)
+                    ):
+                        if g:
+                            g.reset()
                         continue
                     if self.ink and self.ink.route(self, hand, reading, frame.timestamp):
                         self.controls.reset()

@@ -252,7 +252,7 @@ class EngineController(QObject):
             or self.purpose in ("dual", "air_lab", "air")
         )
         engine.compact_preview = self.compact_preview
-        engine.instrument = self.purpose == "strings" or (self.strings_active and not self.purpose and not self.silent)
+        engine.instrument = self.strings_active and not self.purpose and not self.silent
         return engine
 
     def _run(self, stop: threading.Event) -> None:

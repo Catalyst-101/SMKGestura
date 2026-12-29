@@ -214,6 +214,15 @@ class SettingsPage(Page):
         self.body.addWidget(
             button("Configure Smart Cursor…", lambda: configure(self, state, controller, "Smart Cursor"))
         )
+        from .strings_overlay import preferences as string_preferences
+
+        self.body.addWidget(
+            ui.SectionHeader(
+                "Air Strings",
+                "Choose a gesture to open and close the desktop instrument.",
+                button("Configure Air Strings…", lambda: string_preferences(self, state), icon_name="strings"),
+            )
+        )
         self.body.addWidget(label("Annotation", "section"))
         self.body.addWidget(self.annotation_button)
         # 1. Appearance

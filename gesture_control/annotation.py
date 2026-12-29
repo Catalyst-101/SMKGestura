@@ -1,5 +1,6 @@
 """Detector-side annotation arbitration and persistent preferences."""
 
+import math
 import re
 from dataclasses import dataclass, field
 
@@ -87,6 +88,27 @@ def available(profile, pose):
     return pose and not profile.gesture_using_pose(pose) and not (profile.wheel.enabled and profile.wheel.pose == pose)
 
 
+def finger_gap(hand):
+    """Distance between extended index and middle tips in apparent palm lengths."""
+    if hand is None or getattr(hand, "score", 1) < 0.70:
+        return None
+    p = hand.image
+    aspect = getattr(hand, "aspect", 1.0)
+
+    def distance(i, j):
+        return math.hypot((p[i, 0] - p[j, 0]) * aspect, p[i, 1] - p[j, 1])
+
+    palm = max(distance(0, 9), distance(5, 17))
+    if palm < 0.035 or not math.isfinite(palm):
+        return None
+    # A fist can have nearby fingertips too. Require both to extend past the knuckles.
+    for base in (5, 9):
+        if not distance(0, base + 3) > distance(0, base) + 0.4 * palm:
+            return None
+    gap = distance(8, 12) / palm
+    return gap if math.isfinite(gap) else None
+
+
 class Toggle:
     """Missing hands interrupt the hold but never count as a release."""
 
@@ -167,7 +189,7 @@ class Input:
             if hand is None or self.gate.start is not None:
                 self.epoch += 1
             self.sample = (
-                (t, tuple(hand.image[8, :2]), reading.pinch_active)
+                (t, tuple(hand.image[8, :2]), reading.pinch_active, finger_gap(hand))
                 if hand is not None and self.gate.start is None
                 else None
             )

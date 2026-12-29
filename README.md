@@ -23,14 +23,15 @@ The main desktop interface uses Python and PySide6. It has a live Workspace, a s
 
 ## Try the new controls
 
-Stop tracking before configuring a mode. Open **Two-Hand Mode**, **Air Commands** and **Air Strings** directly from the top navigation. At narrow widths, hover over the two hands or the rising zigzag icon. **Smart Cursor** is in Settings. Start with **Practice** enabled in Workspace. **Ctrl+Alt+G** pauses gesture actions. Use **Stop tracking** to end a session.
+Stop tracking before configuring a mode. Open **Two-Hand Mode** and **Air Commands** from the top navigation. Launch **Air Strings** from Workspace or the system tray. At narrow widths, hover over the two hands or the rising zigzag icon. **Smart Cursor** is in Settings. Start with **Practice** enabled in Workspace. **Ctrl+Alt+G** pauses gesture actions. Use **Stop tracking** to end a session.
 
 ### Air Strings
 
-1. Open **Air Strings** (the three strings icon). With the camera off you can immediately drag to make a string. To use hands, enable Camera in Permissions, then choose **Start tracking**. For a phone, pair it first.
-2. In **Create**, pinch thumb and index on both hands. Keep both pinches closed and move apart. Watch the note on the dashed line. Release either pinch to fix the string. Open both hands before making the next one. Shorter strings play higher notes.
-3. Choose **Play**. Sweep your index fingertip or mouse across the line. Start with a low volume. Try a slow stroke and a quick stroke. **Options** contains the camera background, landmarks, extra fingertips, damping and diagnostics.
-4. In **Erase**, click a string or pinch close to it. Undo, Redo and Clear work on the whole layout. F11 enters fullscreen and Esc exits. Layouts last for the app session. Leave the page to silence the instrument. When borrowing live tracking, normal controls resume on exit, so lower your hands first.
+1. **Try it with a mouse.** Click **Air Strings** in Workspace, or right-click the tray icon and choose **Toggle Air Strings** over another app. Drag to create a string. Choose **Play** and move across it. Use the speaker and slider for mute and volume.
+2. **Assign a gesture.** Go to **Settings → Configure Air Strings…** or **Gesture Lab → Air Strings → Configure**. Pick an available pose or an enabled custom gesture under **Open and close**. Save. The default is **Button only**, which keeps existing actions available.
+3. **Use hands.** Select your webcam or connected phone and start normal tracking in Workspace with Practice mode off. Switch to your document or presentation. Hold the gesture for 900 ms by default, then open your hand. To click a toolbar button, spread your index and middle fingers in a V. Aim the index fingertip at the icon, briefly join the two fingertips, then spread them again.
+4. **Create** by pinching both hands, stretching apart, then releasing either pinch. Open both hands before repeating. **Play** by sweeping an index fingertip across a string. **Eraser** deletes one string per pinch near a line or per click. Undo and Redo also work with Clear All.
+5. **Exit** with the same held gesture, **Esc** or the toolbar **×**. Release the gesture so desktop controls can resume. Closing keeps the string layout until you quit and leaves your tracking session running.
 
 [Instrument mechanics, exact limits and demo checks](docs/AIR_STRINGS.md)
 
@@ -121,7 +122,7 @@ The separate video stop, resume and lens reporting require the updated [Connect 
 
 **Workspace → Annotate** opens a transparent toolbar. **Ctrl+Alt+A** opens or closes it from another application. With normal tracking running, hold the pose shown in **Gesture Lab → Desktop annotation** for one second. The usual pose is index and little fingers up. A conflicting custom binding can make the app choose another free pose. Release before repeating the same hold to exit.
 
-Point, pinch, draw and release. The pointer icon lets mouse clicks reach the application underneath. **Ctrl+Alt+G** interrupts gesture input. Save editable JSON or transparent PNG from the export icon. Unsaved ink stays in memory until you quit by default. See the [tool descriptions, controls and privacy notes](docs/ANNOTATION.md).
+To click a toolbar icon, aim with your index and middle fingers in a V, then bring those fingertips together. Spread them to reset. To draw, pinch thumb and index together, move and release. The pointer icon lets mouse clicks reach the application underneath. **Ctrl+Alt+G** interrupts gesture input. Save editable JSON or transparent PNG from the export icon. Unsaved ink stays in memory until you quit by default. See the [tool descriptions, controls and privacy notes](docs/ANNOTATION.md).
 
 ![Desktop annotation toolbar and colors](docs/presentation_evidence/annotation_dark.png)
 

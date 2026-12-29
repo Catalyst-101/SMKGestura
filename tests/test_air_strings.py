@@ -301,7 +301,7 @@ def test_assist_requires_consistent_unambiguous_target():
     assert a.target is None
 
 
-def test_strings_ui_navigation_paint_fullscreen_and_stop(tmp_path, monkeypatch):
+def test_strings_overlay_navigation_mouse_hand_controls_and_stop(tmp_path, monkeypatch):
     from PySide6.QtCore import QPoint, Qt
     from PySide6.QtTest import QTest
     from PySide6.QtWidgets import QApplication
@@ -324,40 +324,115 @@ def test_strings_ui_navigation_paint_fullscreen_and_stop(tmp_path, monkeypatch):
     p.received = time.monotonic()
     e = controller.engine = GestureEngine(AppConfig(), DryRunController(), state.profile)
     controller.status = controller.RUNNING
-    w.nav_buttons["Air Strings"].click()
+    assert "Air Strings" not in w.nav_buttons
+    monkeypatch.setattr(page, "listen", Mock())
+    monkeypatch.setattr(w.annotation, "notify", Mock())
+    page.btn.click()
     app.processEvents()
-    assert controller.strings_active and e.instrument and page.active
+    assert controller.strings_active and e.instrument and page.stage.isVisible()
     canvas = page.stage
+    bar = canvas.bar
+    assert canvas.isWindow() and canvas.geometry() == canvas.screen().geometry()
+    assert canvas.testAttribute(Qt.WA_TranslucentBackground)
+    assert canvas.windowFlags() & Qt.WindowStaysOnTopHint and canvas.windowFlags() & Qt.FramelessWindowHint
+    assert abs(bar.geometry().center().x() - canvas.screen().availableGeometry().center().x()) <= 1
+    assert not hasattr(canvas, "frame")
+    assert canvas.grab().toImage().pixelColor(1, 1).alpha() <= 1
+    w.annotation.toggle()
+    assert w.annotation.canvas is None and not controller.ink.active
     y = canvas.height() // 2
     QTest.mousePress(canvas, Qt.LeftButton, pos=QPoint(canvas.width() // 3, y))
     QTest.mouseRelease(canvas, Qt.LeftButton, pos=QPoint(2 * canvas.width() // 3, y))
     assert len(page.body.strings) == 1
-    page.mode("Play")
-    page.stage.bones = page.stage.camera = True
+
+    def toolbar_press(target):
+        pt = canvas.mapFromGlobal(target.mapToGlobal(target.rect().center()))
+        x = (pt.x() / (canvas.width() - 1) - 0.5) / page.body.reach + 0.5
+        y = (pt.y() / (canvas.height() - 1) - 0.5) / page.body.reach + 0.5
+        for i, gap in enumerate((0.55, 0.55, 0.2, 0.2, 0.2, 0.2, 0.55, 0.55)):
+            h = hand(x, y, opened=True)
+            h.image[5, 1] = h.image[9, 1] = y + 0.10
+            h.image[12, 0] = x + 0.1 * gap
+            page.toolbar_input(10 + i * 0.10, (h, None))
+        page.toolbar_input(10.8, (hand(0.6, 0.6, True), None))
+
+    # A held pinch moving over Clear must not press the button.
+    pt = canvas.mapFromGlobal(bar.clear.mapToGlobal(bar.clear.rect().center()))
+    x = (pt.x() / (canvas.width() - 1) - 0.5) / page.body.reach + 0.5
+    y_hit = (pt.y() / (canvas.height() - 1) - 0.5) / page.body.reach + 0.5
+    for i, sample in enumerate([hand(0.5, opened=True)] * 2 + [hand(0.5)] * 2 + [hand(x, y_hit)] * 2):
+        assert not page.toolbar_input(1 + i * 0.13, (sample, None))
+    assert page.body.strings
+    toolbar_press(bar.tools["Play"])
+    assert page.body.mode == "Play" and len(page.body.strings) == 1
+    page.stage.bones = True
     for val in [0.3, 0.7]:
-        e.instrument_frame = (time.monotonic(), hand(0.5, val), hand(0.1), np.zeros((240, 320, 3), np.uint8))
+        e.instrument_frame = (time.monotonic(), hand(0.5, val), hand(0.1))
         page.tick()
     assert page.audio.events
     assert not canvas.grab().isNull()
-    page.screen_button.click()
-    assert w.isFullScreen() and w.nav_bar.isHidden()
-    page.escape()
-    assert not w.isFullScreen()
-    page.mute.click()
+    toolbar_press(bar.mute)
     assert page.audio.mute
-    page.clear.click()
+    toolbar_press(bar.volume)
+    assert 0.47 < page.audio.volume < 0.53
+    bar.tools["Erase"].click()
+    QTest.mouseClick(canvas, Qt.LeftButton, pos=QPoint(canvas.width() // 2, y))
     assert not page.body.strings
     page.tick()
-    page.undo.click()
+    bar.undo.click()
+    assert page.body.strings
+    bar.redo.click()
+    assert not page.body.strings
+    bar.undo.click()
+    bar.clear.click()
+    assert not page.body.strings
+    bar.undo.click()
     assert page.body.strings
     w.nav_buttons["Workspace"].click()
+    assert page.stage and e.instrument
+    page.escaped.emit()
     app.processEvents()
-    assert not page.active and not e.instrument and not controller.strings_active
+    assert page.stage is None and not e.instrument and not controller.strings_active
     assert not page.audio.events and page.audio.done.is_set()
+    assert controller.engine is e and controller.is_active and not controller._stop.is_set()
+    controller.ink.set(True)
+    page.toggle()
+    assert not page.stage
+    controller.ink.set(False)
+    page.toggle()
+    assert page.body.strings
+    page.stage.bar.exit.click()
+    assert page.stage is None
+
+    # A worker-initiated session must also work while the app is hidden.
+    w.hide()
+    e.instrument = True
+    w.sync_tools()
+    assert page.stage.isVisible()
+    page.stage.bar.clear.click()
+    page.stage.bar.tools["Create"].click()
+    now = time.monotonic()
+
+    def sample(dt, x, opened):
+        t = now + dt
+        e.instrument_frame = (t, hand(x, 0.6, opened), hand(1 - x, 0.6, opened))
+        clock.setattr(time, "monotonic", lambda: t)
+        page.tick()
+
+    with monkeypatch.context() as clock:
+        for i, (x, opened) in enumerate(
+            ((0.4, True), (0.4, False), (0.35, False), (0.25, False), (0.25, True), (0.25, True))
+        ):
+            sample(i * 0.12, x, opened)
+    assert len(page.body.strings) == 1
+    assert page.body.strings[0].start[0] < 0.25
+    e.instrument = False
+    page.tick()
+    assert not page.stage and not controller.strings_active
     controller.engine = None
     controller.status = controller.STOPPED
     w.settings.gaze_enabled.click()
-    for name in ("Eye Gaze", "Practice", "Air Commands", "Two-Hand Mode", "Settings", "Air Strings", "Workspace"):
+    for name in ("Eye Gaze", "Practice", "Air Commands", "Two-Hand Mode", "Settings", "Workspace"):
         w.nav_buttons[name].click()
         app.processEvents()
         assert not p.stop.is_set() and p is controller.phone
@@ -464,3 +539,137 @@ def test_smart_blink_revalidates_before_confirmation(monkeypatch, change):
         assert not g.events
     else:
         assert len(g.events) == 1 and g.events[0][1] == (981, 535)
+
+
+def test_overlay_eraser_requires_new_pinch():
+    b = Instrument(None)
+    make(b, 0.5)
+    make(b, 0.51)
+    b.mode = "Erase"
+    for t in [1, 1.06]:
+        b.frame(t, (hand(0.5), None))
+        assert len(b.strings) == 2
+    for t in [1.12, 1.3, 1.45, 1.6]:
+        b.frame(t, (hand(0.5), None))
+        assert len(b.strings) == 1
+    for t in [1.7, 1.8]:
+        b.frame(t, (hand(0.5, opened=True), None))
+    for t in [1.9, 2.02]:
+        b.frame(t, (hand(0.5), None))
+    assert not b.strings
+
+
+@pytest.mark.parametrize("custom", [True, False])
+def test_overlay_hold_release_cooldown_and_scope(custom, tmp_path):
+    from gesture_control.annotation import Input
+    from gesture_control.profile import CustomGesture
+    from gesture_control.steps import Step
+
+    profile = Profile()
+    profile.custom.append(
+        CustomGesture("custom:recording", "My pose", [0.5] * 20, 0.1, steps=[Step("system", "play_pause")])
+    )
+    key = profile.strings.gesture = "custom:recording" if custom else "call"
+    profile.strings.hold = 500
+    save_profile(profile, tmp_path / "profile.json")
+    profile, warning = load_profile(tmp_path / "profile.json")
+    assert not warning and profile.strings.binding(profile) == key and profile.strings.hold == 500
+    e = GestureEngine(AppConfig(), DryRunController(), profile)
+    e.ink = Input()
+    e.router.scope_block = lambda: None
+
+    def feed(t, on=True):
+        e.ready = key if on and not custom else None
+        return e._strings_toggle(None if on is None else hand(0.5), NS(custom=key if on and custom else None), t)
+
+    for t in [1, 1.2, 1.35]:
+        assert feed(t) and not e.instrument
+    feed(1.4, None)
+    for t in [1.5, 1.7, 1.9, 2.01]:
+        feed(t)
+    assert e.instrument
+    for t in [2.1, 2.2, 2.3, 2.4]:
+        feed(t, False)
+    for t in [2.5, 2.7, 2.9, 3.1]:
+        feed(t)
+    assert e.instrument
+    for t in [3.3, 3.5, 3.7, 3.9]:
+        feed(t)
+    assert not e.instrument
+    for i in range(40):
+        assert feed(4 + i * 0.1)
+    assert not e.instrument
+    for i in range(4):
+        feed(8 + i * 0.1, False)
+    e.ink.set(True)
+    for i in range(10):
+        assert not feed(9 + i * 0.1)
+    assert not e.instrument
+    e.ink.set(False)
+    e.router.scope_block = lambda: "blocked"
+    for i in range(10):
+        feed(11 + i * 0.1)
+    assert not e.instrument and profile.custom[0].steps[0].value == "play_pause"
+    if custom:
+        profile.custom[0].enabled = False
+    else:
+        profile.annotation.pose = key
+    assert not profile.strings.binding(profile)
+
+
+@pytest.mark.parametrize("manual_close", [True, False])
+def test_custom_pose_toggles_in_one_camera_session(monkeypatch, manual_close):
+    from gesture_control.annotation import Input
+    from gesture_control.profile import CustomGesture
+    from gesture_control.steps import Step
+
+    profile = Profile()
+    key = profile.strings.gesture = "custom:instrument"
+    profile.strings.hold = 500
+    profile.custom.append(CustomGesture(key, "My sign", [], 0.1, steps=[Step("system", "play_pause")], pose_id="call"))
+    e = GestureEngine(AppConfig(), DryRunController(), profile)
+    e.ink = Input()
+    e.screen = (0, 0, 1280, 720, "test", 1.0)
+    e.cfg.detection.detect_every_n = 1
+    e.router.scope_block = lambda: None
+    e.router.fire = Mock()
+    e.controls.route = Mock(return_value=False)
+    e.controls.report = Mock()
+    e.tools.update = Mock(return_value=True)
+    e.mapper.update = Mock()
+    sample = hand(0.2)
+    sample.raw_image = sample.image
+    detector = Mock(secondary=None, history={})
+    detector.detect.return_value = sample
+    monkeypatch.setattr("gesture_control.engine.HandDetector", lambda *_: detector)
+    e.recognizer.recognize = lambda *_: NS(gesture=Gesture.NONE, custom=None, pinch_active=False)
+    monkeypatch.setattr("gesture_control.engine.pose_features", lambda *_: np.zeros(10))
+    seen = []
+    monkeypatch.setattr(
+        "gesture_control.engine.ready_pose_of", lambda *_: "call" if len(seen) <= 8 or 16 <= len(seen) < 32 else None
+    )
+    stop = threading.Event()
+    pixels = np.zeros((32, 44, 3), np.uint8)
+
+    def read(timeout):
+        seen.append((e.instrument, e.instrument_frame is not None))
+        if len(seen) == 21 and manual_close:
+            e.instrument = False
+        if len(seen) == 40:
+            stop.set()
+        return Frame(pixels, pixels, len(seen) * 0.1)
+
+    camera = Mock(read=read)
+    camera.start.return_value = camera
+    monkeypatch.setattr("gesture_control.engine.CameraStream", lambda *_: camera)
+    e.run(stop)
+    assert not any(active for active, _ in seen[:5])
+    assert seen[8][0] and seen[14] == (True, True)
+    assert not any(active for active, _ in seen[24:])
+    # Only neutral frames after exit can reach desktop input again.
+    assert e.controls.route.called and all(c.args[2] >= 3.5 for c in e.controls.route.call_args_list)
+    assert e.tools.update.called and all(c.args[2] >= 3.5 for c in e.tools.update.call_args_list)
+    e.router.fire.assert_not_called()
+    e.mapper.update.assert_not_called()
+    camera.start.assert_called_once()
+    camera.stop.assert_called_once()

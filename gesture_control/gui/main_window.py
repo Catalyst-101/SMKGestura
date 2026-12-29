@@ -136,9 +136,6 @@ class MainWindow(QMainWindow):
         from .interaction_pages import AirPage, DualPage
 
         self.dual = DualPage(state, controller)
-        from .strings_page import StringsPage
-
-        self.strings = StringsPage(controller)
         self.air = AirPage(state, controller)
         from .gaze_page import GazePage
 
@@ -166,7 +163,6 @@ class MainWindow(QMainWindow):
             ("Two-Hand Mode", "dual", "Hand roles and combined practice", self.dual),
             ("Eye Gaze", "eye", "In testing · Calibration and gaze assistance", self.gaze),
             ("Air Commands", "air", "Motion library and safe testing", self.air),
-            ("Air Strings", "strings", "Create and play a virtual instrument", self.strings),
             ("Command Wheel", "wheel", "Radial actions", self.wheel),
             ("Macro Studio", "studio", "Gesture sequences", self.studio),
             ("Applications", "apps", "Application profiles", self.apps),
@@ -242,6 +238,9 @@ class MainWindow(QMainWindow):
 
         self.feedback = Feedback()
         self.annotation = AnnotationController(self, state, controller)
+        from .strings_overlay import StringsController
+
+        self.strings = StringsController(self, state, controller)
         self.last_tool = ""
         self.note_until = 0
         self.flash_until = 0
@@ -285,19 +284,21 @@ class MainWindow(QMainWindow):
             self.status_text.setText("Display changed · restart and recalibrate gaze")
             self.feedback.hide()
             return
-        self.feedback.sync(getattr(e, "controls", None) if not c.practice else None)
+        self.strings.sync()
+        if not c.strings_active:
+            self.feedback.sync(getattr(e, "controls", None) if not c.practice else None)
         tools = getattr(e, "tools", None)
         hand = self.dashboard.spatial.hand
         sample = getattr(e, "latest", None)
         live = sample and time.monotonic() - sample[0] < 0.6
         points = sample[1] if live else None
         hand.update_scene(getattr(e, "scene", None), points, time.monotonic())
-        if getattr(e, "instrument", False):
+        if c.strings_active or getattr(e, "instrument", False):
             self.feedback.hide()
             self.dial.hide()
-            self.topbar_tracking_badge.set_status("Paused" if e.mapper.paused else "Air Strings", "info")
+            self.topbar_tracking_badge.set_status("Air Strings", "info")
             self.status_text.setText(
-                "Air Strings · Paused" if e.mapper.paused else "Air Strings · Desktop actions suspended"
+                "Air Strings · Mouse control" if not e else "Air Strings · Desktop actions suspended"
             )
             return
         if c.ink.active:
@@ -432,7 +433,6 @@ class MainWindow(QMainWindow):
                         "Two-Hand Mode": "Hands",
                         "Eye Gaze": "Gaze",
                         "Air Commands": "Draw",
-                        "Air Strings": "Strings" if self.width() < 1050 else "Air Strings",
                         "Command Wheel": "Wheel",
                         "Applications": "Apps",
                     }.get(name, name)
@@ -474,7 +474,13 @@ class MainWindow(QMainWindow):
         general = self.state.profile.general
         out_of_sight = not self.isVisible() or self.isMinimized()
         running = self.controller.is_active and not self.controller.silent
-        wanted = out_of_sight and running and general.show_preview and general.pin_camera
+        wanted = (
+            out_of_sight
+            and running
+            and general.show_preview
+            and general.pin_camera
+            and not self.controller.strings_active
+        )
         self.controller.set_compact_preview(wanted)
         if wanted:
             self.mini_view.pin()
@@ -554,6 +560,7 @@ class MainWindow(QMainWindow):
         self.tray_pause = QAction("Pause or Resume", self)
         self.tray_pause.triggered.connect(self.controller.toggle_pause)
         menu.addAction(self.tray_pause)
+        menu.addAction("Toggle Air Strings", self.strings.toggle)
         menu.addSeparator()
         menu.addAction(f"Quit {APP_NAME}", self.quit_app)
         self.tray.setContextMenu(menu)
@@ -594,8 +601,7 @@ class MainWindow(QMainWindow):
                     QSystemTrayIcon.Information,
                 )
             return
-        if self.strings.active:
-            self.strings.leave()
+        self.strings.close()
         self.feedback.close()
         self.annotation.shutdown()
         self.mini_view.unpin()

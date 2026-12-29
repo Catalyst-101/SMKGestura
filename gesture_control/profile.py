@@ -16,6 +16,7 @@ from gesture_control.steps import APP, SYSTEM, URL, Step
 from . import motion
 from .annotation import POSES, Options, available, options
 from .interaction import Macro, Wheel, load_tools
+from .strings import Preferences as StringPreferences
 
 log = logging.getLogger(__name__)
 
@@ -158,6 +159,7 @@ class Profile:
     gaze: dict = field(default_factory=dict)
     features: motion.Features = field(default_factory=motion.Features)
     annotation: Options = field(default_factory=Options)
+    strings: StringPreferences = field(default_factory=StringPreferences)
     permissions: dict[str, bool] = field(
         default_factory=lambda: {key: info.default for key, info in PERMISSIONS.items()}
     )
@@ -266,6 +268,7 @@ def profile_from_dict(data: dict) -> Profile:
         profile.gaze = settings(data["gaze"])
     profile.features = motion.load(data.get("features"))
     profile.annotation = options(data.get("annotation"))
+    profile.strings = StringPreferences.load(data.get("strings"))
     for key, value in data.get("permissions", {}).items():
         if key in PERMISSIONS:
             profile.permissions[key] = bool(value)

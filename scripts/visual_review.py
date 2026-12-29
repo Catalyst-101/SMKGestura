@@ -45,7 +45,6 @@ def main() -> None:
             theme.apply_theme(mode)
             for name, page in (
                 ("workspace", window.dashboard),
-                ("strings", window.strings),
                 ("gaze", window.gaze),
                 ("air", window.air),
                 ("dual", window.dual),

@@ -14,7 +14,7 @@ from PySide6.QtCore import QSize, Qt
 from PySide6.QtGui import QImage
 from PySide6.QtWidgets import QApplication
 
-from gesture_control.annotation import SHAPES, Input, Options, Toggle, available
+from gesture_control.annotation import SHAPES, Input, Options, Toggle, available, finger_gap
 from gesture_control.gui import theme
 from gesture_control.gui.ink import Drawing, Item
 from gesture_control.gui.ink_toolbar import Tile
@@ -226,9 +226,12 @@ def test_pointer_mode_and_toolbar(owner, app):
     assert b.width() > 350 and b.height() > 70
     tile = next(x for x in b.findChildren(Tile) if x.name == "Circle" and x.isVisible())
     pos = c.mapFromGlobal(tile.mapToGlobal(tile.rect().center()))
-    c.aim(Pt(pos), True, True)
-    c.aim(Pt(200, 230), True, False)
-    c.aim(Pt(200, 230), False, False)
+    # Thumb pinches over the toolbar neither select tools nor draw.
+    c.aim(Pt(pos), True, True, 1, None)
+    assert c.tool == "Pen" and not c.drag
+    for i, gap in enumerate((0.55, 0.55, 0.2, 0.2, 0.2)):
+        c.aim(Pt(pos), False, False, 1.1 + i * 0.1, gap)
+    c.aim(Pt(200, 230), False, False, 1.6, 0.55)
     assert c.tool == "Circle" and not c.doc.items
     b.dock("Bottom")
     b.fold()
@@ -260,14 +263,14 @@ def test_loss_and_pause(owner):
     owner.c.status = owner.c.RUNNING
     t = time.monotonic()
     for i, on in enumerate([False, True, True, True]):
-        owner.input.sample = (t + i * 0.03, (0.5, 0.5), on)
+        owner.input.sample = (t + i * 0.03, (0.5, 0.5), on, None)
         owner.tick()
     assert c.drag and abs(c.cursor_pos.x() - c.width() / 2) < 1
     owner.input.sample = None
     owner.tick()
     assert not c.drag and not c.doc.items
     for i in range(4):
-        owner.input.sample = (t + 0.2 + i * 0.03, (0.9, 0.9), True)
+        owner.input.sample = (t + 0.2 + i * 0.03, (0.9, 0.9), True, None)
         owner.tick()
     assert not c.drag
     owner.c.engine = NS(mapper=NS(paused=True))
@@ -312,7 +315,7 @@ def test_normal_gesture_draw(owner):
     owner.c.status = owner.c.RUNNING
     t = time.monotonic()
     for i, pinch in enumerate([False, True, True, True, True, False]):
-        owner.input.sample = (t + i * 0.04, (0.35 + i * 0.04, 0.55), pinch)
+        owner.input.sample = (t + i * 0.04, (0.35 + i * 0.04, 0.55), pinch, None)
         owner.tick()
     assert len(owner.canvas.doc.items) == 1
     assert owner.canvas.doc.items[0].bounds.width() > 5
@@ -342,3 +345,42 @@ def test_drag_scale_and_partial_cut(owner):
     assert c.doc.hit(Pt(100, 75)) is None
     c.undo()
     assert c.doc.hit(Pt(100, 75)) == 0
+
+
+def test_toolbar_gap_tracks_two_extended_fingers_independently_of_thumb():
+    hand = NS(image=np.zeros((21, 3)), aspect=2.0, score=0.96)
+    p = hand.image
+    p[0, 1] = 0.40
+    p[5, 1] = p[9, 1] = 0.20
+    p[12, 0] = 0.05
+    assert finger_gap(hand) == pytest.approx(0.5)
+    p[12, 0] = 0.02
+    assert finger_gap(hand) == pytest.approx(0.2)
+    p[4, 0] = 0.4
+    assert finger_gap(hand) == pytest.approx(0.2)
+    p[12, 1] = 0.3
+    assert finger_gap(hand) is None
+
+
+def test_toolbar_join_rearm_loss_and_target_lock(owner):
+    b = owner.canvas.bar
+    tile = next(x for x in b.findChildren(Tile) if x.name == "Laser" and x.isVisible())
+    center = tile.mapToGlobal(tile.rect().center())
+    shifted = center + Pt(45, 0).toPoint()
+    clicks = []
+    tile.clicked.disconnect()
+    tile.clicked.connect(lambda: clicks.append(1))
+    t = 1
+
+    def feed(*gaps):
+        nonlocal t
+        for gap in gaps:
+            t += 0.09
+            b.point_tools(t, [None if gap is None else (center if gap >= 0.4 else shifted, gap)])
+
+    feed(0.2, 0.2, 0.2, 0.5, 0.5, 0.2, None, 0.2, 0.2)
+    assert not clicks
+    feed(0.5, 0.5, 0.2, 0.2, 0.2, 0.2, 0.35, 0.2, 0.2)
+    assert len(clicks) == 1
+    feed(0.5, 0.5, 0.2, 0.2)
+    assert len(clicks) == 2

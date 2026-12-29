@@ -347,7 +347,7 @@ class Canvas(QWidget):
             self.move_tip(e.position())
             self.end()
 
-    def aim(self, pos, pressed, edge):
+    def aim(self, pos, pressed, edge, t, gap):
         if self.mouse_drawing:
             return
         self.cursor_pos = pos
@@ -356,11 +356,16 @@ class Canvas(QWidget):
                 self.move_tip(pos)
             else:
                 self.end()
-        elif not self.bar.aim(self.mapToGlobal(pos.toPoint()), pressed, edge):
-            if edge:
-                self.begin(pos)
-            elif self.tool == "Laser":
-                self.move_tip(pos)
+        else:
+            point = self.mapToGlobal(pos.toPoint())
+            target = self.bar.point_tools(t, [(point, gap)])
+            if target is not None:
+                self.cursor_pos = QPointF(self.mapFromGlobal(target))
+            elif not self.bar.geometry().contains(point):
+                if edge:
+                    self.begin(pos)
+                elif self.tool == "Laser":
+                    self.move_tip(pos)
         self.update()
 
     def paintEvent(self, event):
