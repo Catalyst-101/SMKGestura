@@ -164,7 +164,7 @@ class MainWindow(QMainWindow):
             ("Workspace", "workspace", "Live camera and control", self.dashboard),
             ("Gestures", "gestures", "Gesture library and mappings", self.gestures),
             ("Two-Hand Mode", "dual", "Hand roles and combined practice", self.dual),
-            ("Eye Gaze", "eye", "Calibration and gaze assistance", self.gaze),
+            ("Eye Gaze", "eye", "In testing · Calibration and gaze assistance", self.gaze),
             ("Air Commands", "air", "Motion library and safe testing", self.air),
             ("Air Strings", "strings", "Create and play a virtual instrument", self.strings),
             ("Command Wheel", "wheel", "Radial actions", self.wheel),
@@ -175,6 +175,8 @@ class MainWindow(QMainWindow):
         ):
             self._add_nav_item(nav_layout, *item)
         self.nav_buttons["Macro Studio"].hide()
+        state.changed.connect(self._sync_gaze_tab)
+        self._sync_gaze_tab()
         self.wheel.header.addWidget(
             ui.button("Macro Studio", self.nav_buttons["Macro Studio"].click, icon_name="studio")
         )
@@ -394,7 +396,15 @@ class MainWindow(QMainWindow):
         self.nav_buttons[name] = nav
         self._nav_meta.append((nav, name, icon_name, subtitle, page))
 
+    def _sync_gaze_tab(self) -> None:
+        enabled = self.state.profile.general.gaze_enabled
+        self.nav_buttons["Eye Gaze"].setVisible(enabled)
+        if not enabled and self.stack.currentWidget() is self.gaze:
+            self.nav_buttons["Workspace"].click()
+
     def _select_page(self, name: str, subtitle: str, page: QWidget) -> None:
+        if page is self.gaze and not self.state.profile.general.gaze_enabled:
+            return
         if (
             page in (self.practice, self.calibration)
             and self.controller.is_active

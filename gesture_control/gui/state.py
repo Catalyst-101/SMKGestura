@@ -66,6 +66,7 @@ class EngineController(QObject):
         # A silent run only exists to watch your hand for a recording. It can't act.
         self.silent = False
         self.strings_active = False
+        self._gaze_session = False
         self.purpose = ""
         self.compact_preview = False
         self._stop = threading.Event()
@@ -87,6 +88,14 @@ class EngineController(QObject):
         if not self.state.profile.permissions.get("camera"):
             self.failed.emit("The Camera permission is off. Add it on the Permissions page to start.")
             return
+        from ..gaze import MODES
+
+        profile = self.state.profile
+        if purpose.startswith("gaze:") and not profile.general.gaze_enabled:
+            return
+        self._gaze_session = purpose.startswith("gaze:") or (
+            profile.general.gaze_enabled and not silent and not purpose and profile.gaze.get("mode") in MODES[1:]
+        )
         if practice or silent or purpose:
             self.ink.set(False)
         from PySide6.QtGui import QGuiApplication
@@ -148,7 +157,10 @@ class EngineController(QObject):
     def _push_profile(self) -> None:
         if not self.state.profile.permissions.get("camera"):
             self.phone.close()
-        if self.is_active and not self.state.profile.permissions.get("camera"):
+        if self.is_active and (
+            not self.state.profile.permissions.get("camera")
+            or (self._gaze_session and not self.state.profile.general.gaze_enabled)
+        ):
             self.stop()
             return
         if (

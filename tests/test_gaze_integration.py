@@ -257,6 +257,7 @@ def test_calibration_dialog_and_dry_run(monkeypatch, tmp_path):
     app = QApplication.instance() or QApplication([])
     state = AppState(tmp_path / "settings.json", tmp_path / "cal.json")
     ctrl = EngineController(state)
+    state.profile.general.gaze_enabled = True
     page = GazePage(state, ctrl)
     page.resize(1000, 750)
     for mode, b in zip(MODES, page.group.buttons()):

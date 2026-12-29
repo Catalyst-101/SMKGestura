@@ -189,6 +189,24 @@ class SettingsPage(Page):
 
         from .annotation_settings import preferences
 
+        gaze_row = QHBoxLayout()
+        gaze_text = QVBoxLayout()
+        gaze_text.addWidget(label("Eye Gaze (Testing)", "rowTitle"))
+        gaze_text.addWidget(
+            label(
+                "Show the Eye Gaze tab for eye and hybrid control. Accuracy may vary. "
+                "Turning it off stops gaze tracking and keeps your calibration.",
+                "muted",
+                wrap=True,
+            )
+        )
+        gaze_row.addLayout(gaze_text, 1)
+        self.gaze_enabled = Toggle(general.gaze_enabled, "Enable Eye Gaze (Testing)")
+        self.gaze_enabled.setAccessibleName("Enable Eye Gaze (Testing)")
+        self.gaze_enabled.toggled.connect(self._set_gaze_enabled)
+        gaze_row.addWidget(self.gaze_enabled)
+        self.body.addLayout(gaze_row)
+
         self.body.addWidget(label("Smart Cursor", "section"))
         self.annotation_button = button("Configure annotation…", lambda: preferences(self, state))
         from .features import configure, sources
@@ -393,6 +411,10 @@ class SettingsPage(Page):
     def _on_profile_changed(self) -> None:
         general = self.state.profile.general
         self._sync_theme_radios(general.theme)
+        if self.gaze_enabled.isChecked() != general.gaze_enabled:
+            self.gaze_enabled.blockSignals(True)
+            self.gaze_enabled.setChecked(general.gaze_enabled)
+            self.gaze_enabled.blockSignals(False)
         if self.default_practice.isChecked() != general.practice_mode:
             self.default_practice.blockSignals(True)
             self.default_practice.setChecked(general.practice_mode)
@@ -405,6 +427,13 @@ class SettingsPage(Page):
         self.dark_radio.setChecked(mode == "dark")
         self.light_radio.blockSignals(False)
         self.dark_radio.blockSignals(False)
+
+    def _set_gaze_enabled(self, enabled: bool) -> None:
+        from ..gaze import MODES
+
+        if not enabled and self.state.profile.gaze:
+            self.state.profile.gaze["mode"] = MODES[0]
+        self._set("gaze_enabled", enabled)
 
     def _set_theme(self, mode: str) -> None:
         self.state.profile.general.theme = mode

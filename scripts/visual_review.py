@@ -30,6 +30,7 @@ def main() -> None:
     with tempfile.TemporaryDirectory(prefix="smkgestura_profile_") as profile_dir:
         profile = Path(profile_dir)
         state = AppState(profile / "settings.json", profile / "calibration.json")
+        state.profile.general.gaze_enabled = True
         controller = EngineController(state)
         window = MainWindow(state, controller)
         for timer in window.dashboard.findChildren(QTimer):

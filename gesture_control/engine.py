@@ -184,7 +184,7 @@ class GestureEngine:
         source_id = None
         from .gaze import MODES, Face, Gaze, context, features
 
-        if self.screen and self.profile.gaze.get("mode") in MODES[1:]:
+        if self.screen and self.profile.general.gaze_enabled and self.profile.gaze.get("mode") in MODES[1:]:
             self.gaze = Gaze(self.profile.gaze, self.screen)
         g = self.gaze
         face = None

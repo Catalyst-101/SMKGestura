@@ -356,6 +356,7 @@ def test_strings_ui_navigation_paint_fullscreen_and_stop(tmp_path, monkeypatch):
     assert not page.audio.events and page.audio.done.is_set()
     controller.engine = None
     controller.status = controller.STOPPED
+    w.settings.gaze_enabled.click()
     for name in ("Eye Gaze", "Practice", "Air Commands", "Two-Hand Mode", "Settings", "Air Strings", "Workspace"):
         w.nav_buttons[name].click()
         app.processEvents()

@@ -252,3 +252,50 @@ def test_license_and_guide_without_about_page(env):
         if py_file.name != "gaze.py":
             assert "face_landmarker" not in content
         assert "eye_tracking_test" not in content
+
+
+def test_eye_gaze_is_optional_and_disabling_stops_gaze_only(env, monkeypatch):
+    from gesture_control.gaze import GRID, MODES, fit
+    from gesture_control.profile import profile_from_dict
+
+    w, c = env.window, env.controller
+    tab = w.nav_buttons["Eye Gaze"]
+    toggle = w.settings.gaze_enabled
+    assert tab.isHidden() and not toggle.isChecked()
+    tab.click()
+    assert w.stack.currentWidget() is w.dashboard
+    assert "Testing" in w.gaze.page_title_label.text()
+    assert "Testing" in toggle.accessibleName()
+    monkeypatch.setattr("gesture_control.gui.state.threading.Thread.start", lambda thread: None)
+    c.start(purpose="gaze:Calibrate")
+    assert c.status == c.STOPPED
+
+    mapping = fit([((x - 0.5) * 0.23, (y - 0.5) * 0.14, 0.0, 0.32, 0.22, 0.22) for x, y in GRID], ["fixture"])
+    legacy = profile_from_dict({"gaze": {"mode": MODES[2], "calibration": mapping}})
+    assert not legacy.general.gaze_enabled and legacy.gaze["mode"] == MODES[0]
+    assert legacy.gaze["calibration"] == mapping
+
+    toggle.click()
+    assert not tab.isHidden() and c.status == c.STOPPED
+    tab.click()
+    assert w.stack.currentWidget() is w.gaze
+    w.gaze.save("calibration", mapping)
+    w.gaze.group.buttons()[2].click()
+    saved, warning = load_profile(env.path)
+    assert not warning and saved.general.gaze_enabled and saved.gaze["mode"] == MODES[2]
+    c.start()
+    assert c.status == c.STARTING
+    toggle.click()
+    assert c.status == c.STOPPING and c._stop.is_set()
+    assert tab.isHidden() and w.stack.currentWidget() is w.dashboard
+    saved, warning = load_profile(env.path)
+    assert not warning and not saved.general.gaze_enabled
+    assert saved.gaze["mode"] == MODES[0] and saved.gaze["calibration"] == mapping
+    c._thread = None
+    c._set_status(c.STOPPED)
+    toggle.click()
+    assert w.gaze.group.buttons()[0].isChecked()
+    c.start()
+    toggle.click()
+    assert c.status == c.STARTING and not c._stop.is_set()
+    c._thread = None

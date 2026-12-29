@@ -23,7 +23,7 @@ The main desktop interface uses Python and PySide6. It has a live Workspace, a s
 
 ## Try the new controls
 
-Stop tracking before configuring a mode. Open **Two-Hand Mode**, **Eye Gaze**, **Air Commands** and **Air Strings** directly from the top navigation. At narrow widths, hover over the two hands or the rising zigzag icon. **Smart Cursor** is in Settings. Start with **Practice** enabled in Workspace. **Ctrl+Alt+G** pauses gesture actions. Use **Stop tracking** to end a session.
+Stop tracking before configuring a mode. Open **Two-Hand Mode**, **Air Commands** and **Air Strings** directly from the top navigation. At narrow widths, hover over the two hands or the rising zigzag icon. **Smart Cursor** is in Settings. Start with **Practice** enabled in Workspace. **Ctrl+Alt+G** pauses gesture actions. Use **Stop tracking** to end a session.
 
 ### Air Strings
 
@@ -38,7 +38,9 @@ Stop tracking before configuring a mode. Open **Two-Hand Mode**, **Eye Gaze**, *
 
 Check that **Permissions** allows Camera and Mouse, and that Point and Click are enabled in Gesture Lab. Go to **Workspace → Start tracking**. Raise only your index finger and hold until Pointer Mode Active appears. Move the tip, pinch and release to select, or keep pinching and move to drag. Raise index and middle fingers for a double click. Raise only the little finger for the default right click. Open the hand away from the Air activation corner to exit. If the pointer does not move, check the pause shortcut, app exclusions and which hand is primary. Turn off Workspace Practice when you want actual desktop control.
 
-### Eye Gaze and Hybrid Mode
+### Eye Gaze and Hybrid Mode (Testing)
+
+Go to **Settings → Eye Gaze (Testing)** to show the Eye Gaze tab. It is off by default. Accuracy may vary. Turning it off stops active eye or hybrid tracking and returns to Hand Mode. Your calibration and preferences are kept. Enabling the tab does not start the camera.
 
 **Hand Mode** is the default. It leaves face tracking off. Stop the current session before selecting a mode in **Eye Gaze**. At narrow widths, use the eye icon. To start safely, leave **Practice** on in Workspace. **Ctrl+Alt+G** pauses and resumes gesture input. **Stop tracking** releases a local webcam. A connected phone can keep streaming.
 

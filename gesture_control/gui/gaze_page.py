@@ -49,7 +49,8 @@ def ring(p, point, progress, r=24):
 class GazePage(Page):
     def __init__(self, state, c):
         super().__init__(
-            "Eye Gaze", "Choose a mode while stopped. Calibrate on this display, then practise before live control."
+            "Eye Gaze (Testing)",
+            "Choose a mode while stopped. Calibrate on this display, then practise before live control.",
         )
         self.state, self.c = state, c
         self.o = settings(state.profile.gaze)
@@ -241,6 +242,9 @@ class GazePage(Page):
             "Stop tracking" if active else "Start practice" if p.general.practice_mode else "Start tracking"
         )
         self.pause.setEnabled(self.c.status == self.c.RUNNING)
+        if not p.general.gaze_enabled:
+            self.o["mode"] = MODES[0]
+            self.group.buttons()[0].setChecked(True)
         mode = MODES.index(self.o["mode"])
         for modes, w in self.rows:
             w.setVisible(str(mode) in modes)

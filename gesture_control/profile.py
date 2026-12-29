@@ -127,6 +127,7 @@ class GeneralSettings:
     swipe_distance: float = 0.22
     show_welcome: bool = True
     theme: str = "light"
+    gaze_enabled: bool = False
 
 
 def default_bindings(actions: ActionConfig | None = None) -> dict[str, Binding]:
@@ -259,7 +260,7 @@ def _steps_from(data: list) -> list[Step]:
 
 def profile_from_dict(data: dict) -> Profile:
     profile = Profile()
-    from .gaze import settings
+    from .gaze import MODES, settings
 
     if data.get("gaze"):
         profile.gaze = settings(data["gaze"])
@@ -317,7 +318,11 @@ def profile_from_dict(data: dict) -> Profile:
         profile.annotation.shortcut = next(
             key for key in ("<ctrl>+<alt>+a", "<ctrl>+<shift>+i") if key != profile.wheel.shortcut
         )
+    # An older saved gaze mode should never activate a hidden feature on launch.
+    general_data["gaze_enabled"] = general_data.get("gaze_enabled") is True
     profile.general = GeneralSettings(**general_data)
+    if not profile.general.gaze_enabled and profile.gaze:
+        profile.gaze["mode"] = MODES[0]
     return profile
 
 
